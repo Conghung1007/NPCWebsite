@@ -531,7 +531,7 @@ export function registerCommerceRoutes(app: Express) {
       }
 
       const cart = await resolveCart(req as SessionReq, res);
-      await cancelPendingOrdersForCart(cart.id);
+      const cancelledCount = await cancelPendingOrdersForCart(cart.id);
       delete (req as SessionReq).session.pendingOrderCode;
       if (packageId) {
         await addCartExamPackage(cart.id, packageId);
@@ -542,6 +542,7 @@ export function registerCommerceRoutes(app: Express) {
       res.status(201).json({
         ...(full || { ...cart, items: [], totalVnd: 0 }),
         pendingOrder: null,
+        pendingCancelled: cancelledCount > 0,
       });
     } catch (error: any) {
       console.error(error);
@@ -552,13 +553,14 @@ export function registerCommerceRoutes(app: Express) {
   app.delete("/api/cart/items/:id", async (req, res) => {
     try {
       const cart = await resolveCart(req as SessionReq, res);
-      await cancelPendingOrdersForCart(cart.id);
+      const cancelledCount = await cancelPendingOrdersForCart(cart.id);
       delete (req as SessionReq).session.pendingOrderCode;
       await removeCartItem(cart.id, req.params.id);
       const full = await getCartWithItems(cart.id);
       res.json({
         ...(full || { ...cart, items: [], totalVnd: 0 }),
         pendingOrder: null,
+        pendingCancelled: cancelledCount > 0,
       });
     } catch (error) {
       console.error(error);
@@ -580,7 +582,7 @@ export function registerCommerceRoutes(app: Express) {
         });
       }
 
-      const { order, items } = await createPendingOrder({
+      const { order, items, reused } = await createPendingOrder({
         cartId: cart.id,
         fullName: body.fullName,
         phone: body.phone,
@@ -603,6 +605,7 @@ export function registerCommerceRoutes(app: Express) {
           order,
           items,
           payment,
+          reused: !!reused,
           sepayConfigured: isSepayConfigured(),
           message:
             "Đơn đã tạo nhưng chưa cấu hình STK ngân hàng trong Cpanel → Thanh toán.",
@@ -613,6 +616,7 @@ export function registerCommerceRoutes(app: Express) {
         order,
         items,
         payment,
+        reused: !!reused,
         sepayConfigured: isSepayConfigured(),
       });
     } catch (error: any) {
@@ -731,6 +735,7 @@ export function registerCommerceRoutes(app: Express) {
 
   app.get("/api/orders/:code", async (req, res) => {
     try {
+      await expireStalePendingOrders();
       const order = await getOrderByCode(req.params.code);
       if (!order) return res.status(404).json({ message: "Không tìm thấy đơn" });
 

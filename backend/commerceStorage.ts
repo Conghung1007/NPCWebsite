@@ -688,12 +688,41 @@ export type CreateCheckoutInput = {
   userId?: string | null;
 };
 
+function cartLineKeys(cart: NonNullable<Awaited<ReturnType<typeof getCartWithItems>>>): string[] {
+  return cart.items
+    .map((i) =>
+      i.itemType === "exam_package"
+        ? `pkg:${i.packageId}`
+        : `class:${i.classSessionId}`,
+    )
+    .sort();
+}
+
+function orderLineKeys(items: OrderItem[]): string[] {
+  return items
+    .map((i) =>
+      i.itemType === "exam_package"
+        ? `pkg:${i.packageId}`
+        : `class:${i.classSessionId}`,
+    )
+    .sort();
+}
+
+function cartMatchesPendingOrder(
+  cart: NonNullable<Awaited<ReturnType<typeof getCartWithItems>>>,
+  order: Order & { items: OrderItem[] },
+): boolean {
+  if (cart.totalVnd !== order.totalVnd) return false;
+  const a = cartLineKeys(cart);
+  const b = orderLineKeys(order.items);
+  if (a.length !== b.length) return false;
+  return a.every((k, idx) => k === b[idx]);
+}
+
 export async function createPendingOrder(
   input: CreateCheckoutInput,
-): Promise<{ order: Order; items: OrderItem[] }> {
+): Promise<{ order: Order; items: OrderItem[]; reused?: boolean }> {
   await expireStalePendingOrders();
-  // Replace prior unpaid QR for this cart so seats aren't double-held
-  await cancelPendingOrdersForCart(input.cartId);
 
   const cart = await getCartWithItems(input.cartId);
   if (!cart || cart.items.length === 0) {
@@ -704,8 +733,41 @@ export async function createPendingOrder(
     throw new Error("Cần đăng nhập để mua gói đề");
   }
 
-  const classItems = cart.items.filter((i) => i.itemType === "class");
-  const packageItems = cart.items.filter((i) => i.itemType === "exam_package");
+  // Same cart + same lines → keep existing QR (don't kill a transfer in flight)
+  const existing = await getPendingOrderForCart(input.cartId);
+  if (existing && cartMatchesPendingOrder(cart, existing)) {
+    const [updated] = await db
+      .update(orders)
+      .set({
+        fullName: input.fullName.trim(),
+        phone: input.phone.trim(),
+        email: input.email.trim().toLowerCase(),
+        note: input.note?.trim() || null,
+        userId: input.userId || existing.userId || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, existing.id))
+      .returning();
+    return {
+      order: updated ?? existing,
+      items: existing.items,
+      reused: true,
+    };
+  }
+
+  // Cart changed → replace prior unpaid QR so seats aren't double-held
+  await cancelPendingOrdersForCart(input.cartId);
+
+  // Re-load cart after cancel — reservedCount on sessions must be fresh
+  const freshCart = await getCartWithItems(input.cartId);
+  if (!freshCart || freshCart.items.length === 0) {
+    throw new Error("Giỏ hàng trống");
+  }
+
+  const classItems = freshCart.items.filter((i) => i.itemType === "class");
+  const packageItems = freshCart.items.filter(
+    (i) => i.itemType === "exam_package",
+  );
 
   for (const item of classItems) {
     if (!isSessionSellable(item.classSession)) {
@@ -732,7 +794,7 @@ export async function createPendingOrder(
       reservedIds.push(item.classSession.id);
     }
 
-    const totalVnd = cart.totalVnd;
+    const totalVnd = freshCart.totalVnd;
 
     const orderPortal =
       classItems[0]?.classSession?.portal ||

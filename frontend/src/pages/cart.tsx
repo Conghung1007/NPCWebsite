@@ -46,10 +46,13 @@ export default function CartPage() {
                 </p>
                 <p className="mt-1 text-sm text-amber-900/80 break-all">
                   Mã {pending.code} · {formatVnd(pending.totalVnd)}
+                  {pending.expiresAt
+                    ? ` · hết hạn ${new Date(pending.expiresAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`
+                    : ""}
                 </p>
                 <p className="mt-1 text-sm text-amber-900/70">
-                  Giỏ vẫn giữ các mục này. Quét QR để hoàn tất, hoặc hủy đơn nếu
-                  muốn sửa giỏ.
+                  Giỏ vẫn giữ các mục này. Tiếp tục quét QR để hoàn tất. Sửa giỏ
+                  (xóa/thêm) sẽ hủy QR hiện tại.
                 </p>
                 <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                   <Button
@@ -193,9 +196,15 @@ export default function CartPage() {
               <Button
                 size="lg"
                 className="w-full sm:w-auto shrink-0"
-                onClick={() => setLocation("/checkout")}
+                onClick={() =>
+                  pending
+                    ? setLocation(
+                        `/checkout/success?order=${encodeURIComponent(pending.code)}`,
+                      )
+                    : setLocation("/checkout")
+                }
               >
-                Thanh toán
+                {pending ? "Tiếp tục thanh toán" : "Thanh toán"}
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
             </div>

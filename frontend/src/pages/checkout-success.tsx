@@ -140,6 +140,29 @@ export default function CheckoutSuccessPage() {
             <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
               Sau khi chuyển khoản đúng nội dung, đơn sẽ tự xác nhận trong vài
               giây.
+              {data?.expiresAt ? (
+                <>
+                  {" "}
+                  QR hết hạn lúc{" "}
+                  {new Date(data.expiresAt).toLocaleTimeString("vi-VN", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                  .
+                </>
+              ) : null}
+            </p>
+          </>
+        ) : status === "expired" || status === "cancelled" ? (
+          <>
+            <XCircle className="w-14 h-14 sm:w-16 sm:h-16 text-red-500 mx-auto mb-4" />
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
+              {status === "expired" ? "Đơn đã hết hạn" : "Đơn đã hủy"}
+            </h1>
+            <p className="text-sm sm:text-base text-muted-foreground mb-6">
+              {status === "expired"
+                ? "QR không còn hiệu lực. Mở giỏ hàng và tạo lại đơn để nhận QR mới."
+                : "Bạn có thể sửa giỏ rồi thanh toán lại."}
             </p>
           </>
         ) : (
@@ -213,6 +236,10 @@ export default function CheckoutSuccessPage() {
                 <Button className="w-full">Về trang tiếng Nhật (TNJS)</Button>
               </a>
             </>
+          ) : status === "expired" || status === "cancelled" ? (
+            <Link href="/cart" className="w-full sm:w-auto">
+              <Button className="w-full">Về giỏ hàng & tạo lại</Button>
+            </Link>
           ) : (
             <>
               <Link href="/cart" className="w-full sm:w-auto">

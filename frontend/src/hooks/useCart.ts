@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import type { ClassSession } from "@shared/schema";
 
 export type CartClassItemView = {
@@ -52,8 +53,25 @@ export const cartKeys = {
   all: ["/api/cart"] as const,
 };
 
+type CartMutationResult = CartView & { pendingCancelled?: boolean };
+
+function applyCartResult(
+  queryClient: ReturnType<typeof useQueryClient>,
+  data: CartMutationResult,
+  toast: ReturnType<typeof useToast>["toast"],
+) {
+  queryClient.setQueryData(cartKeys.all, data);
+  if (data?.pendingCancelled) {
+    toast({
+      title: "Đã hủy đơn chờ thanh toán",
+      description: "Giỏ đã đổi — tạo lại QR khi bạn sẵn sàng thanh toán.",
+    });
+  }
+}
+
 export function useCart() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
 
   const cartQuery = useQuery<CartView>({
     queryKey: cartKeys.all,
@@ -67,31 +85,25 @@ export function useCart() {
   const addClass = useMutation({
     mutationFn: async (classSessionId: string) => {
       const res = await apiRequest("POST", "/api/cart/items", { classSessionId });
-      return res.json();
+      return res.json() as Promise<CartMutationResult>;
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(cartKeys.all, data);
-    },
+    onSuccess: (data) => applyCartResult(queryClient, data, toast),
   });
 
   const addPackage = useMutation({
     mutationFn: async (packageId: string) => {
       const res = await apiRequest("POST", "/api/cart/items", { packageId });
-      return res.json();
+      return res.json() as Promise<CartMutationResult>;
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(cartKeys.all, data);
-    },
+    onSuccess: (data) => applyCartResult(queryClient, data, toast),
   });
 
   const removeItem = useMutation({
     mutationFn: async (itemId: string) => {
       const res = await apiRequest("DELETE", `/api/cart/items/${itemId}`);
-      return res.json();
+      return res.json() as Promise<CartMutationResult>;
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(cartKeys.all, data);
-    },
+    onSuccess: (data) => applyCartResult(queryClient, data, toast),
   });
 
   const cancelPendingOrder = useMutation({
