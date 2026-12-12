@@ -21,8 +21,19 @@ if (cookieDomain) {
   log("Session cookie: host-only (COOKIE_DOMAIN skipped for public suffix / Render)");
 }
 
-// JSON body limit: large enough for exam payloads, avoid unbounded 100MB default
-app.use(express.json({ limit: "10mb" }));
+// JSON body limit: large enough for exam payloads, avoid unbounded 100MB default.
+// Keep raw bytes for SePay HMAC-SHA256 webhook verification.
+app.use(
+  express.json({
+    limit: "10mb",
+    verify: (req, _res, buf) => {
+      const path = String((req as any).originalUrl || req.url || "");
+      if (path.includes("/api/webhooks/sepay")) {
+        (req as any).rawBody = Buffer.from(buf);
+      }
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: false, limit: "10mb" }));
 
 // Credentialed CORS for the single app origin (+ ALLOWED_ORIGINS)

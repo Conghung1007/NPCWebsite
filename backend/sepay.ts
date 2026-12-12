@@ -1,4 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "crypto";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { examPackageOrders, orders } from "@shared/schema";
@@ -16,8 +21,17 @@ export function getSepayWebhookApiKey(): string {
   return (process.env.SEPAY_API_KEY || "").trim();
 }
 
+/** HMAC secret (preferred) or API key fallback — paste SePay webhook secret here. */
+export function getSepayWebhookSecret(): string {
+  return (
+    process.env.SEPAY_WEBHOOK_SECRET ||
+    process.env.SEPAY_API_KEY ||
+    ""
+  ).trim();
+}
+
 export function isSepayConfigured(): boolean {
-  return getSepayWebhookApiKey().length > 0;
+  return getSepayWebhookSecret().length > 0;
 }
 
 export async function generateUniqueSepayCode(): Promise<string> {
@@ -105,19 +119,50 @@ function safeEqualString(a: string, b: string): boolean {
 
 /**
  * Auth for SePay notifications:
- * - Webhook bank: `Authorization: Apikey <key>`
+ * - Webhook HMAC-SHA256 (recommended): X-SePay-Signature + X-SePay-Timestamp
+ * - Webhook API Key: `Authorization: Apikey <key>`
  * - Cổng thanh toán IPN: `X-Secret-Key: <key>`
  */
 export function verifySepayWebhookAuth(req: {
   headers: Record<string, unknown>;
+  rawBody?: Buffer | string;
 }): boolean {
-  const expected = getSepayWebhookApiKey();
-  if (!expected) return false;
+  const secret = getSepayWebhookSecret();
+  if (!secret) return false;
 
+  const signature = String(
+    req.headers["x-sepay-signature"] || req.headers["X-SePay-Signature"] || "",
+  ).trim();
+  const timestampRaw = String(
+    req.headers["x-sepay-timestamp"] || req.headers["X-SePay-Timestamp"] || "",
+  ).trim();
+
+  if (signature && timestampRaw) {
+    const timestamp = Number(timestampRaw);
+    if (!Number.isFinite(timestamp)) return false;
+    // Reject replay older/newer than 5 minutes
+    if (Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
+
+    const raw =
+      typeof req.rawBody === "string"
+        ? req.rawBody
+        : Buffer.isBuffer(req.rawBody)
+          ? req.rawBody.toString("utf8")
+          : "";
+    if (!raw) return false;
+
+    const expected =
+      "sha256=" +
+      createHmac("sha256", secret).update(`${timestamp}.${raw}`).digest("hex");
+    return safeEqualString(signature, expected);
+  }
+
+  // API Key / IPN secret fallbacks
+  const apiKey = getSepayWebhookApiKey() || secret;
   const authHeader = String(
     req.headers.authorization || req.headers.Authorization || "",
   ).trim();
-  const expectedHeader = `Apikey ${expected}`;
+  const expectedHeader = `Apikey ${apiKey}`;
   if (authHeader && safeEqualString(authHeader, expectedHeader)) {
     return true;
   }
@@ -125,17 +170,17 @@ export function verifySepayWebhookAuth(req: {
   const apiKeyHeader = String(
     req.headers["x-api-key"] || req.headers["X-Api-Key"] || "",
   ).trim();
-  if (apiKeyHeader && safeEqualString(apiKeyHeader, expected)) {
+  if (apiKeyHeader && safeEqualString(apiKeyHeader, apiKey)) {
     return true;
   }
-  if (authHeader && safeEqualString(authHeader, expected)) {
+  if (authHeader && safeEqualString(authHeader, apiKey)) {
     return true;
   }
 
   const secretHeader = String(
     req.headers["x-secret-key"] || req.headers["X-Secret-Key"] || "",
   ).trim();
-  if (secretHeader && safeEqualString(secretHeader, expected)) {
+  if (secretHeader && safeEqualString(secretHeader, apiKey)) {
     return true;
   }
 
