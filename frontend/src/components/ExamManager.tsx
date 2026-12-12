@@ -122,10 +122,10 @@ export function ExamManager() {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
               <CardTitle className="flex items-center gap-2">
-                <FileText className="w-5 h-5" />
+                <FileText className="w-5 h-5 shrink-0" />
                 Quản lý bài thi
               </CardTitle>
               <CardDescription>
@@ -134,7 +134,7 @@ export function ExamManager() {
             </div>
             <Button 
               onClick={() => setLocation("/create-exam")}
-              className="flex items-center gap-2"
+              className="flex w-full items-center gap-2 sm:w-auto"
               data-testid="button-create-exam"
             >
               <Plus className="w-4 h-4" />

@@ -117,11 +117,20 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             Số lượt xem trang theo ngày (TNJS-style analytics)
           </CardDescription>
         </CardHeader>
-        <CardContent className="h-72">
+        <CardContent className="h-64 min-w-0 overflow-hidden sm:h-72">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData}>
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 10 }}
+                interval="preserveStartEnd"
+                minTickGap={8}
+              />
+              <YAxis
+                allowDecimals={false}
+                tick={{ fontSize: 10 }}
+                width={32}
+              />
               <Tooltip
                 formatter={(v: number) => [`${v} lượt`, "Truy cập"]}
                 labelFormatter={(l) => `Ngày ${l}`}

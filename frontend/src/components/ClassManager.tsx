@@ -263,12 +263,12 @@ export function ClassManager() {
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <CardHeader className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div>
             <CardTitle>Khóa học</CardTitle>
             <CardDescription>Catalog JLPT / lộ trình — gắn với các lớp mở bán</CardDescription>
           </div>
-          <Button onClick={openCreateCourse}>
+          <Button onClick={openCreateCourse} className="w-full sm:w-auto">
             <Plus className="w-4 h-4 mr-2" />
             Thêm khóa
           </Button>
@@ -331,12 +331,16 @@ export function ClassManager() {
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <CardHeader className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div>
             <CardTitle>Lớp đang mở / đợt học</CardTitle>
             <CardDescription>Giá, lịch, sức chứa — publish để hiện trên trang tiếng Nhật</CardDescription>
           </div>
-          <Button onClick={openCreateSession} disabled={courses.length === 0}>
+          <Button
+            onClick={openCreateSession}
+            disabled={courses.length === 0}
+            className="w-full sm:w-auto"
+          >
             <Plus className="w-4 h-4 mr-2" />
             Thêm lớp
           </Button>
@@ -571,7 +575,7 @@ export function ClassManager() {
                 placeholder="VD: N5 Khai giảng tháng 9/2026"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label>Ngày bắt đầu</Label>
                 <Input
@@ -605,7 +609,7 @@ export function ClassManager() {
                 placeholder="Offline Hà Nội / Online Zoom"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label>Học phí (VND)</Label>
                 <Input

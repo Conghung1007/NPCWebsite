@@ -525,7 +525,7 @@ export function PageLayoutAdmin({
                 </p>
               </div>
               <div
-                className="flex items-center gap-0.5 rounded-md border bg-neutral-50 p-0.5"
+                className="flex flex-wrap items-center gap-0.5 rounded-md border bg-neutral-50 p-0.5"
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => e.stopPropagation()}
                 title="Đổi thứ tự khối"
@@ -647,7 +647,7 @@ export function PageLayoutAdmin({
         }}
       >
         <DialogContent className="flex max-h-[92vh] w-[min(960px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:rounded-xl">
-          <DialogHeader className="shrink-0 border-b px-6 pb-4 pt-6">
+          <DialogHeader className="shrink-0 border-b px-4 pb-4 pt-6 sm:px-6">
             <DialogTitle>
               Sửa — {editing ? SECTION_META[editing.type].label : ""}
             </DialogTitle>
@@ -662,7 +662,7 @@ export function PageLayoutAdmin({
               </div>
             ) : null}
           </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
           {editing ? (
             <SectionPropsForm
               section={editing}
@@ -675,7 +675,7 @@ export function PageLayoutAdmin({
             />
           ) : null}
           </div>
-          <DialogFooter className="shrink-0 flex-col gap-2 border-t bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
+          <DialogFooter className="shrink-0 flex-col gap-2 border-t bg-muted/30 px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
             <p className="text-xs text-muted-foreground sm:mr-auto">
               {dirty
                 ? "Chỉnh sửa đã ghi tạm — bấm Lưu & đóng để áp dụng lên website."
@@ -1067,7 +1067,7 @@ function SectionPropsForm({
                   <span className="text-xs font-medium text-muted-foreground">
                     #{i + 1}
                   </span>
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex flex-wrap items-center gap-0.5">
                     <Button
                       type="button"
                       size="icon"

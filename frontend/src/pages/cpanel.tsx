@@ -19,7 +19,11 @@ import { PageContentAdmin } from "@/components/PageContentAdmin";
 import { TestimonialManager } from "@/components/TestimonialManager";
 import { AdminDashboard } from "@/components/AdminDashboard";
 import { SiteSettingsAdmin } from "@/components/SiteSettingsAdmin";
-import { CpanelSidebar } from "@/components/CpanelSidebar";
+import {
+  CpanelMobileNav,
+  CpanelSidebar,
+  type CpanelTab,
+} from "@/components/CpanelSidebar";
 import { AdminPortalFilter } from "@/components/AdminPortalFilter";
 import { AdminPortalProvider, useAdminPortal } from "@/contexts/AdminPortalContext";
 import { useAdminDashboardSummary } from "@/hooks/useSiteSettings";
@@ -355,30 +359,35 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
     setCurrentPage(page);
   };
 
+  const navProps = {
+    activeTab,
+    canManageUsers,
+    unreadMessages: dashSummary?.unreadMessages,
+    pendingOrders: dashSummary?.pendingOrders,
+    onNavigate: (t: CpanelTab) => setLocation(`/cpanel/${t}`),
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50/50 py-8">
-      <div className="container mx-auto px-4">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">
-            Control Panel
-          </h1>
-          <p className="text-gray-600 mt-2 mb-4">
-            Chào mừng {user.username} ({user.role})
-          </p>
-          <AdminPortalFilter className="rounded-lg border bg-white px-4 py-3 shadow-sm" />
+    <div className="min-h-screen overflow-x-hidden bg-gray-50/50 py-6 sm:py-8">
+      <div className="container mx-auto max-w-full px-3 sm:px-4">
+        <div className="mb-6 space-y-4 sm:mb-8">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">
+              Control Panel
+            </h1>
+            <p className="mt-2 break-words text-sm text-gray-600 sm:text-base">
+              Chào mừng {user.username} ({user.role})
+            </p>
+          </div>
+          <CpanelMobileNav {...navProps} />
+          <AdminPortalFilter className="rounded-lg border bg-white px-3 py-3 shadow-sm sm:px-4" />
         </div>
 
-        <div className="flex gap-8">
-          <CpanelSidebar
-            activeTab={activeTab}
-            canManageUsers={canManageUsers}
-            unreadMessages={dashSummary?.unreadMessages}
-            pendingOrders={dashSummary?.pendingOrders}
-            onNavigate={(t) => setLocation(`/cpanel/${t}`)}
-          />
+        <div className="flex flex-col gap-4 lg:flex-row lg:gap-8">
+          <CpanelSidebar {...navProps} />
 
           {/* Right Content Area */}
-          <div className="flex-1 min-w-0">
+          <div className="min-w-0 flex-1 overflow-x-hidden">
             {activeTab === "dashboard" && (
               <Card>
                 <CardHeader>
@@ -446,10 +455,10 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
                         <CardTitle className="flex items-center gap-2">
-                          <Shield className="w-5 h-5" />
+                          <Shield className="w-5 h-5 shrink-0" />
                           Danh sách người dùng
                         </CardTitle>
                         <CardDescription className="text-sm text-muted-foreground mt-[12px] mb-[12px]">
@@ -470,7 +479,7 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
                               portals: [],
                             });
                           }}
-                          className="flex items-center gap-2"
+                          className="flex w-full items-center gap-2 sm:w-auto"
                         >
                           <Plus className="w-4 h-4" />
                           Thêm người dùng
@@ -564,7 +573,7 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
                                 {formData.role === "user" ? (
                                   <span className="text-xs text-muted-foreground">—</span>
                                 ) : (
-                                  <div className="flex flex-col gap-1 min-w-[140px]">
+                                  <div className="flex min-w-0 flex-col gap-1 sm:min-w-[140px]">
                                     {PORTAL_IDS.map((id) => (
                                       <label key={id} className="flex items-center gap-1 text-xs">
                                         <input
@@ -694,7 +703,7 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
                                   formData.role === "user" ? (
                                     <span className="text-xs text-muted-foreground">—</span>
                                   ) : (
-                                    <div className="flex flex-col gap-1 min-w-[140px]">
+                                    <div className="flex min-w-0 flex-col gap-1 sm:min-w-[140px]">
                                       {PORTAL_IDS.map((id) => (
                                         <label key={id} className="flex items-center gap-1 text-xs">
                                           <input
@@ -865,14 +874,16 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
                                 key={message.id}
                                 className={!message.isRead ? "bg-emerald-50/60" : undefined}
                               >
-                                <TableCell className="font-medium">
+                                <TableCell className="max-w-[9rem] font-medium">
                                   {!message.isRead ? (
                                     <Badge className="mr-2 bg-[#00A651]">Mới</Badge>
                                   ) : null}
-                                  {message.name}
+                                  <span className="break-words">{message.name}</span>
                                 </TableCell>
-                                <TableCell>{message.email}</TableCell>
-                                <TableCell>{message.phone}</TableCell>
+                                <TableCell className="max-w-[10rem] truncate" title={message.email}>
+                                  {message.email}
+                                </TableCell>
+                                <TableCell className="whitespace-nowrap">{message.phone}</TableCell>
                                 <TableCell>
                                   <Badge variant="outline">
                                     {portalBadgeLabel(message.portal)}
@@ -883,16 +894,16 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
                                     {getServiceName(message.service || "")}
                                   </Badge>
                                 </TableCell>
-                                <TableCell className="max-w-xs">
+                                <TableCell className="max-w-[12rem]">
                                   <div className="truncate" title={message.message}>
                                     {message.message}
                                   </div>
                                 </TableCell>
-                                <TableCell>
+                                <TableCell className="whitespace-nowrap">
                                   {new Date(message.createdAt).toLocaleDateString("vi-VN")}
                                 </TableCell>
                                 <TableCell>
-                                  <div className="flex gap-2">
+                                  <div className="flex flex-wrap gap-2">
                                     <Button
                                       size="sm"
                                       variant="outline"
@@ -1013,26 +1024,26 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
 
         {/* Message Detail Dialog */}
         <Dialog open={messageDetail.isOpen} onOpenChange={(open) => !open && setMessageDetail({ isOpen: false, message: null })}>
-          <DialogContent className="max-w-[1000px]">
+          <DialogContent className="w-[min(1000px,calc(100vw-2rem))] max-w-none">
             <DialogHeader>
               <DialogTitle>Chi tiết tin nhắn</DialogTitle>
             </DialogHeader>
             {messageDetail.message && (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
                     <label className="block text-sm font-medium mb-1">Họ tên</label>
-                    <p className="text-sm bg-gray-50 p-2 rounded">{messageDetail.message.name}</p>
+                    <p className="break-words text-sm bg-gray-50 p-2 rounded">{messageDetail.message.name}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-sm font-medium mb-1">Email</label>
-                    <p className="text-sm bg-gray-50 p-2 rounded">{messageDetail.message.email}</p>
+                    <p className="break-all text-sm bg-gray-50 p-2 rounded">{messageDetail.message.email}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-sm font-medium mb-1">Số điện thoại</label>
-                    <p className="text-sm bg-gray-50 p-2 rounded">{messageDetail.message.phone}</p>
+                    <p className="break-words text-sm bg-gray-50 p-2 rounded">{messageDetail.message.phone}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-sm font-medium mb-1">Dịch vụ quan tâm</label>
                     <Badge variant="outline" className="text-sm">
                       {getServiceName(messageDetail.message.service)}
@@ -1041,7 +1052,7 @@ function CpanelPageInner({ tab }: CpanelPageProps) {
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">Nội dung tin nhắn</label>
-                  <div className="text-sm bg-gray-50 p-3 rounded min-h-[100px] whitespace-pre-wrap">
+                  <div className="text-sm bg-gray-50 p-3 rounded min-h-[100px] whitespace-pre-wrap break-words">
                     {messageDetail.message.message}
                   </div>
                 </div>

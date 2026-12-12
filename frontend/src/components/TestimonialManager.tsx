@@ -132,11 +132,11 @@ export function TestimonialManager() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
           Quản lý ý kiến khách hàng hiển thị trên trang chủ và các trang dịch vụ.
         </p>
-        <Button size="sm" onClick={startCreate}>
+        <Button size="sm" className="w-full sm:w-auto" onClick={startCreate}>
           <Plus className="h-4 w-4 mr-1" />
           Thêm phản hồi
         </Button>
@@ -204,7 +204,7 @@ export function TestimonialManager() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3 py-2">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Họ tên</Label>
                 <Input
@@ -294,7 +294,7 @@ export function TestimonialManager() {
                 altText={`${form.name || "Khách hàng"} avatar`}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Điểm (1–5)</Label>
                 <Input

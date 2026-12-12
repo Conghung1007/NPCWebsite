@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { cartKeys, formatVnd } from "@/hooks/useCart";
-import { CheckCircle, Clock, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Loader2,
+  RefreshCw,
+  XCircle,
+} from "lucide-react";
 import { apiFetch, apiRequest } from "@/lib/queryClient";
 import { tnjsTrainingHref } from "@/lib/portal";
 import { useToast } from "@/hooks/use-toast";
@@ -11,6 +17,8 @@ import {
   SepayQrPayment,
   type SepayPaymentInfo,
 } from "@/components/SepayQrPayment";
+import { CheckoutFlowShell } from "@/components/CheckoutFlowShell";
+import { TNJS } from "@/lib/tnjsTheme";
 
 function useCountdown(expiresAt?: string | null) {
   const [leftMs, setLeftMs] = useState<number | null>(null);
@@ -30,7 +38,11 @@ function useCountdown(expiresAt?: string | null) {
   const totalSec = Math.floor(leftMs / 1000);
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
-  return { leftMs, label: `${m}:${String(s).padStart(2, "0")}`, expired: leftMs <= 0 };
+  return {
+    leftMs,
+    label: `${m}:${String(s).padStart(2, "0")}`,
+    expired: leftMs <= 0,
+  };
 }
 
 export default function CheckoutSuccessPage() {
@@ -53,7 +65,7 @@ export default function CheckoutSuccessPage() {
     ? `/api/exam-package-orders/${encodeURIComponent(orderCode)}`
     : `/api/orders/${encodeURIComponent(orderCode)}`;
 
-  const { data, refetch, isLoading } = useQuery({
+  const { data, refetch, isLoading, isFetching } = useQuery({
     queryKey: [apiPath],
     enabled: !!orderCode,
     queryFn: async () => {
@@ -118,12 +130,19 @@ export default function CheckoutSuccessPage() {
 
   if (!orderCode) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-20 text-center">
-        <p>Thiếu mã đơn hàng</p>
-        <Link href={isExamPackage ? "/" : "/classes"}>
-          <Button className="mt-4">Quay lại</Button>
-        </Link>
-      </div>
+      <CheckoutFlowShell
+        step="pay"
+        title="Thiếu mã đơn hàng"
+        subtitle="Mở lại từ giỏ hàng hoặc liên kết thanh toán hợp lệ."
+        maxWidth="lg"
+        showTrust={false}
+      >
+        <div className="text-center">
+          <Link href={isExamPackage ? "/" : "/classes"}>
+            <Button>Quay lại</Button>
+          </Link>
+        </div>
+      </CheckoutFlowShell>
     );
   }
 
@@ -148,98 +167,153 @@ export default function CheckoutSuccessPage() {
   const payment = data?.payment as SepayPaymentInfo | null | undefined;
   const qrExpired = !!countdown?.expired;
   const showQr = status === "pending" && !!payment && !qrExpired;
+  const shellStep =
+    status === "paid" ? "done" : status === "pending" ? "pay" : "pay";
+
+  let heading = "Đơn chưa hoàn tất";
+  let sub: ReactNode = `Trạng thái: ${status || "không xác định"}`;
+  let Icon = XCircle;
+  let iconColor = "#ef4444";
+
+  if (isLoading && !data) {
+    heading = "Đang tải đơn…";
+    sub = "Vui lòng chờ trong giây lát.";
+    Icon = Loader2;
+    iconColor = TNJS.green;
+  } else if (status === "paid") {
+    heading = "Thanh toán thành công";
+    sub = paidMessage;
+    Icon = CheckCircle2;
+    iconColor = TNJS.green;
+  } else if (status === "pending" && qrExpired) {
+    heading = "QR đã hết hạn";
+    sub =
+      "Đừng chuyển khoản với mã cũ. Tạo lại đơn từ giỏ để nhận QR mới. Nếu đã chuyển nhầm, giữ biên lai và liên hệ hỗ trợ kèm mã đơn.";
+    Icon = XCircle;
+    iconColor = "#ef4444";
+  } else if (status === "pending") {
+    heading = "Quét QR để thanh toán";
+    sub = (
+      <>
+        Sau khi chuyển khoản đúng số tiền và nội dung, đơn sẽ tự xác nhận trong
+        vài giây.
+        {countdown ? (
+          <>
+            {" "}
+            Còn{" "}
+            <span className="font-semibold text-amber-700">
+              {countdown.label}
+            </span>
+            .
+          </>
+        ) : null}
+      </>
+    );
+    Icon = Clock;
+    iconColor = TNJS.orange;
+  } else if (status === "expired" || status === "cancelled") {
+    heading = status === "expired" ? "Đơn đã hết hạn" : "Đơn đã hủy";
+    sub =
+      status === "expired"
+        ? "QR không còn hiệu lực. Mở giỏ hàng và tạo lại đơn để nhận QR mới."
+        : "Bạn có thể sửa giỏ rồi thanh toán lại.";
+    Icon = XCircle;
+    iconColor = "#ef4444";
+  }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50/60 to-white">
-      <div className="max-w-lg mx-auto px-4 py-10 sm:py-16 text-center overflow-x-hidden">
-        {isLoading && !data ? (
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary mx-auto" />
-        ) : status === "paid" ? (
-          <>
-            <CheckCircle className="w-14 h-14 sm:w-16 sm:h-16 text-primary mx-auto mb-4" />
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
-              Thanh toán thành công
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
-              {paidMessage}
-            </p>
-          </>
-        ) : status === "pending" && qrExpired ? (
-          <>
-            <XCircle className="w-14 h-14 sm:w-16 sm:h-16 text-red-500 mx-auto mb-4" />
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
-              QR đã hết hạn
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
-              Đừng chuyển khoản với mã cũ. Tạo lại đơn từ giỏ để nhận QR mới. Nếu
-              đã chuyển nhầm, giữ biên lai và liên hệ hỗ trợ.
-            </p>
-          </>
-        ) : status === "pending" ? (
-          <>
-            <Clock className="w-14 h-14 sm:w-16 sm:h-16 text-amber-500 mx-auto mb-4" />
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
-              Quét QR để thanh toán
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
-              Sau khi chuyển khoản đúng nội dung, đơn sẽ tự xác nhận trong vài
-              giây.
-              {countdown ? (
-                <>
-                  {" "}
-                  Còn <span className="font-semibold text-amber-700">{countdown.label}</span>.
-                </>
-              ) : null}
-            </p>
-          </>
-        ) : status === "expired" || status === "cancelled" ? (
-          <>
-            <XCircle className="w-14 h-14 sm:w-16 sm:h-16 text-red-500 mx-auto mb-4" />
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
-              {status === "expired" ? "Đơn đã hết hạn" : "Đơn đã hủy"}
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground mb-6">
-              {status === "expired"
-                ? "QR không còn hiệu lực. Mở giỏ hàng và tạo lại đơn để nhận QR mới."
-                : "Bạn có thể sửa giỏ rồi thanh toán lại."}
-            </p>
-          </>
-        ) : (
-          <>
-            <XCircle className="w-14 h-14 sm:w-16 sm:h-16 text-red-500 mx-auto mb-4" />
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
-              Đơn chưa hoàn tất
-            </h1>
-            <p className="text-sm sm:text-base text-muted-foreground mb-6">
-              Trạng thái: {status || "không xác định"}
-            </p>
-          </>
-        )}
+    <CheckoutFlowShell
+      step={shellStep}
+      title={heading}
+      subtitle={sub}
+      maxWidth="lg"
+      showTrust={status === "pending"}
+    >
+      <div className="mx-auto max-w-lg text-center">
+        <div
+          className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full sm:h-[4.5rem] sm:w-[4.5rem]"
+          style={{ backgroundColor: `${iconColor}18` }}
+        >
+          <Icon
+            className={`h-9 w-9 sm:h-10 sm:w-10 ${Icon === Loader2 ? "animate-spin" : ""}`}
+            style={{ color: iconColor }}
+          />
+        </div>
 
         {showQr ? (
-          <div className="mb-6">
+          <div className="mb-6 text-left">
             <SepayQrPayment payment={payment!} />
+            <div className="mt-3 flex items-center justify-center gap-2 text-xs text-neutral-500">
+              <Loader2
+                className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : "opacity-40"}`}
+              />
+              <span>Đang chờ xác nhận từ ngân hàng…</span>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 font-medium hover:underline"
+                style={{ color: TNJS.greenDeep }}
+                onClick={() => refetch()}
+              >
+                <RefreshCw className="h-3 w-3" />
+                Kiểm tra lại
+              </button>
+            </div>
           </div>
         ) : null}
 
-        {data && (
-          <div className="text-left border border-emerald-100 bg-white p-4 sm:p-5 mb-6 rounded-xl overflow-hidden">
-            <p className="text-sm text-muted-foreground">Mã đơn</p>
-            <p className="font-mono font-medium mb-3 break-all text-sm sm:text-base">
+        {data ? (
+          <div className="mb-6 overflow-hidden rounded-2xl border border-emerald-100/80 bg-white p-4 text-left shadow-sm sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Chi tiết đơn
+              </p>
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
+                style={{
+                  backgroundColor:
+                    status === "paid"
+                      ? `${TNJS.green}18`
+                      : status === "pending"
+                        ? `${TNJS.orange}18`
+                        : "#f3f4f6",
+                  color:
+                    status === "paid"
+                      ? TNJS.greenDeep
+                      : status === "pending"
+                        ? TNJS.orangeHover
+                        : "#525252",
+                }}
+              >
+                {status === "paid"
+                  ? "Đã thanh toán"
+                  : status === "pending"
+                    ? "Chờ thanh toán"
+                    : status === "expired"
+                      ? "Hết hạn"
+                      : status === "cancelled"
+                        ? "Đã hủy"
+                        : status || "—"}
+              </span>
+            </div>
+            <p className="text-sm text-neutral-500">Mã đơn</p>
+            <p className="mb-3 break-all font-mono text-sm font-medium sm:text-base">
               {data.code}
             </p>
             {isExamPackage && data.packageName ? (
               <>
-                <p className="text-sm text-muted-foreground">Gói đề</p>
-                <p className="font-medium mb-3 break-words">{data.packageName}</p>
+                <p className="text-sm text-neutral-500">Gói đề</p>
+                <p className="mb-3 break-words font-medium">{data.packageName}</p>
               </>
             ) : null}
-            <p className="text-sm text-muted-foreground">Tổng</p>
-            <p className="font-bold text-primary mb-3 break-words">
+            <p className="text-sm text-neutral-500">Tổng thanh toán</p>
+            <p
+              className="mb-3 break-words text-lg font-bold"
+              style={{ color: TNJS.greenDeep }}
+            >
               {amount != null ? formatVnd(amount) : "—"}
             </p>
             {!isExamPackage ? (
-              <ul className="text-sm space-y-1">
+              <ul className="space-y-1 text-sm text-neutral-700">
                 {(data.items || []).map(
                   (i: { title: string }, idx: number) => (
                     <li key={idx} className="break-words">
@@ -250,9 +324,9 @@ export default function CheckoutSuccessPage() {
               </ul>
             ) : null}
           </div>
-        )}
+        ) : null}
 
-        <div className="flex flex-col sm:flex-row gap-3 justify-center">
+        <div className="flex flex-col justify-center gap-3 sm:flex-row">
           {status === "paid" && hasExamInOrder ? (
             <>
               <Link href="/#exam-list" className="w-full sm:w-auto">
@@ -275,7 +349,7 @@ export default function CheckoutSuccessPage() {
                 <Button className="w-full">Về trang tiếng Nhật (TNJS)</Button>
               </a>
             </>
-          ) : status === "expired" || status === "cancelled" ? (
+          ) : status === "expired" || status === "cancelled" || qrExpired ? (
             <Link
               href={isExamPackage ? "/" : "/cart"}
               className="w-full sm:w-auto"
@@ -296,7 +370,7 @@ export default function CheckoutSuccessPage() {
               </Link>
               <Button
                 variant="ghost"
-                className="w-full sm:w-auto text-muted-foreground"
+                className="w-full text-neutral-500 sm:w-auto"
                 disabled={cancelling}
                 onClick={handleCancelAndEditCart}
               >
@@ -310,6 +384,6 @@ export default function CheckoutSuccessPage() {
           )}
         </div>
       </div>
-    </div>
+    </CheckoutFlowShell>
   );
 }

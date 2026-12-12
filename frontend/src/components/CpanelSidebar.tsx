@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   BarChart3,
@@ -7,6 +8,7 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   MapPin,
+  Menu,
   MessageCircle,
   MessageSquare,
   Package,
@@ -17,6 +19,13 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 export type CpanelTab =
@@ -97,21 +106,22 @@ type CpanelSidebarProps = {
   onNavigate: (tab: CpanelTab) => void;
 };
 
-export function CpanelSidebar({
+function CpanelNavList({
   activeTab,
   canManageUsers,
   unreadMessages = 0,
   pendingOrders = 0,
   onNavigate,
-}: CpanelSidebarProps) {
+  onItemClick,
+}: CpanelSidebarProps & { onItemClick?: () => void }) {
   return (
-    <nav className="w-56 shrink-0 space-y-5">
+    <nav className="space-y-5">
       {CPANEL_NAV.map((group) => {
         const items = group.items.filter((i) => !i.managerOnly || canManageUsers);
         if (items.length === 0) return null;
         return (
           <div key={group.label}>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400 px-3 mb-1.5">
+            <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
               {group.label}
             </p>
             <ul className="space-y-0.5">
@@ -119,8 +129,12 @@ export function CpanelSidebar({
                 const Icon = item.icon;
                 const active = activeTab === item.tab;
                 let badge: number | null = null;
-                if (item.tab === "messages" && unreadMessages > 0) badge = unreadMessages;
-                if (item.tab === "orders" && pendingOrders > 0) badge = pendingOrders;
+                if (item.tab === "messages" && unreadMessages > 0) {
+                  badge = unreadMessages;
+                }
+                if (item.tab === "orders" && pendingOrders > 0) {
+                  badge = pendingOrders;
+                }
 
                 return (
                   <li key={item.tab}>
@@ -128,13 +142,18 @@ export function CpanelSidebar({
                       type="button"
                       variant={active ? "default" : "ghost"}
                       className={cn(
-                        "w-full justify-start gap-2 h-10 px-3 font-normal",
+                        "h-10 w-full justify-start gap-2 px-3 font-normal",
                         active && "font-medium",
                       )}
-                      onClick={() => onNavigate(item.tab)}
+                      onClick={() => {
+                        onNavigate(item.tab);
+                        onItemClick?.();
+                      }}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      <span className="truncate flex-1 text-left text-sm">{item.label}</span>
+                      <span className="flex-1 truncate text-left text-sm">
+                        {item.label}
+                      </span>
                       {badge != null ? (
                         <Badge
                           variant={active ? "secondary" : "destructive"}
@@ -152,5 +171,44 @@ export function CpanelSidebar({
         );
       })}
     </nav>
+  );
+}
+
+export function CpanelMobileNav(props: CpanelSidebarProps) {
+  const [open, setOpen] = useState(false);
+  const activeLabel =
+    CPANEL_NAV.flatMap((g) => g.items).find((i) => i.tab === props.activeTab)
+      ?.label || "Menu";
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          className="lg:hidden w-full justify-start gap-2 sm:w-auto"
+        >
+          <Menu className="h-4 w-4" />
+          <span className="truncate">{activeLabel}</span>
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        side="left"
+        className="w-[min(20rem,calc(100vw-2rem))] overflow-y-auto p-4"
+      >
+        <SheetHeader className="mb-4 text-left">
+          <SheetTitle>Menu Cpanel</SheetTitle>
+        </SheetHeader>
+        <CpanelNavList {...props} onItemClick={() => setOpen(false)} />
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+export function CpanelSidebar(props: CpanelSidebarProps) {
+  return (
+    <aside className="hidden w-56 shrink-0 lg:block">
+      <CpanelNavList {...props} />
+    </aside>
   );
 }

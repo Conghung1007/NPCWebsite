@@ -76,9 +76,9 @@ main {
   padding-top: var(--header-height);
 }
 
-/* Ensure forms don't stretch full width */
+/* Soft cap for forms — do not use !important (breaks mobile dialogs) */
 .max-w-md {
-  max-width: 28rem !important; /* Force form max width */
+  max-width: min(28rem, calc(100vw - 2rem));
 }
 
 /* Additional constraints for form containers */

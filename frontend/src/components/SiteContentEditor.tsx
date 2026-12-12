@@ -86,12 +86,13 @@ export function SiteContentEditor({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="min-w-0 flex-1 text-sm text-muted-foreground">
           Chỉnh sửa văn bản hiển thị trên trang public. Lưu tại đây thay vì sửa trực tiếp trên web.
         </p>
         <Button
           size="sm"
+          className="w-full shrink-0 sm:w-auto"
           disabled={!dirty || saveMutation.isPending}
           onClick={() => void handleSave()}
         >

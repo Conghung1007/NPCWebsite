@@ -716,7 +716,7 @@ export function PageContentAdmin() {
             if (!open) resetCreateForm();
           }}
         >
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
             <DialogHeader>
               <DialogTitle>Thêm trang khối mới</DialogTitle>
             </DialogHeader>
@@ -886,26 +886,28 @@ export function PageContentAdmin() {
                 setActiveTab(v as "blocks" | "text" | "images")
               }
             >
-              <TabsList>
-                {selected.editor === "blocks" ? (
-                  <TabsTrigger value="blocks" className="gap-1.5">
-                    <LayoutTemplate className="h-4 w-4" />
-                    Khối nội dung
-                  </TabsTrigger>
-                ) : null}
-                {selected.editor === "legacy" ? (
-                  <TabsTrigger value="text" className="gap-1.5">
-                    <FileText className="h-4 w-4" />
-                    Văn bản
-                  </TabsTrigger>
-                ) : null}
-                {selected.imageSlots.length > 0 && selected.editor !== "blocks" ? (
-                  <TabsTrigger value="images" className="gap-1.5">
-                    <Image className="h-4 w-4" />
-                    Hình ảnh
-                  </TabsTrigger>
-                ) : null}
-              </TabsList>
+              <div className="w-full overflow-x-auto">
+                <TabsList className="inline-flex h-auto min-h-10 w-max justify-start">
+                  {selected.editor === "blocks" ? (
+                    <TabsTrigger value="blocks" className="gap-1.5">
+                      <LayoutTemplate className="h-4 w-4" />
+                      Khối nội dung
+                    </TabsTrigger>
+                  ) : null}
+                  {selected.editor === "legacy" ? (
+                    <TabsTrigger value="text" className="gap-1.5">
+                      <FileText className="h-4 w-4" />
+                      Văn bản
+                    </TabsTrigger>
+                  ) : null}
+                  {selected.imageSlots.length > 0 && selected.editor !== "blocks" ? (
+                    <TabsTrigger value="images" className="gap-1.5">
+                      <Image className="h-4 w-4" />
+                      Hình ảnh
+                    </TabsTrigger>
+                  ) : null}
+                </TabsList>
+              </div>
 
               {selected.editor === "blocks" ? (
                 <p className="mt-2 text-xs text-muted-foreground">
@@ -962,7 +964,7 @@ export function PageContentAdmin() {
           if (!open) resetCreateForm();
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
           <DialogHeader>
             <DialogTitle>Thêm trang khối mới</DialogTitle>
           </DialogHeader>
@@ -978,7 +980,7 @@ export function PageContentAdmin() {
           if (!open) setEditTargetId(null);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
           <DialogHeader>
             <DialogTitle>Đổi tên trang</DialogTitle>
           </DialogHeader>

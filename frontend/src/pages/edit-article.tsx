@@ -210,12 +210,12 @@ export default function EditArticle() {
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-4 mb-8">
-          <Button variant="outline" onClick={leaveForm}>
+        <div className="mb-8 flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={leaveForm} className="shrink-0">
             <ArrowLeft className="w-4 h-4 mr-2" />
             Quay lại Cpanel
           </Button>
-          <h1 className="text-3xl font-bold text-gray-900">
+          <h1 className="min-w-0 text-xl font-bold text-gray-900 sm:text-3xl">
             Chỉnh sửa bài viết
           </h1>
         </div>

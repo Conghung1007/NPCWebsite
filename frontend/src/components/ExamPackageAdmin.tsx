@@ -774,7 +774,7 @@ export function ExamPackageAdmin() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex gap-1">
+                        <div className="flex flex-wrap gap-1">
                           <Button size="sm" variant="outline" onClick={() => openEdit(p)}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
@@ -837,7 +837,7 @@ export function ExamPackageAdmin() {
                       </td>
                       <td className="px-3 py-2">
                         {row.status === "pending" ? (
-                          <div className="flex gap-1">
+                          <div className="flex flex-wrap gap-1">
                             <Button
                               size="sm"
                               disabled={review.isPending}
@@ -1165,7 +1165,7 @@ export function ExamPackageAdmin() {
                         </Button>
                       ) : null}
                     </div>
-                    <div className="flex-1 space-y-2 overflow-y-auto bg-muted/10 p-3 min-h-[300px] max-h-[420px]">
+                    <div className="min-h-0 max-h-[320px] flex-1 space-y-2 overflow-y-auto bg-muted/10 p-3 sm:max-h-[420px] lg:min-h-[300px]">
                       {selectedExams.length > 0 ? (
                         selectedExams.map((exam, index) => (
                           <SelectedExamListItem
@@ -1240,7 +1240,7 @@ export function ExamPackageAdmin() {
                         </Select>
                       </div>
                     </div>
-                    <div className="flex-1 space-y-2 overflow-y-auto bg-white p-3 min-h-[300px] max-h-[420px]">
+                    <div className="min-h-0 max-h-[320px] flex-1 space-y-2 overflow-y-auto bg-white p-3 sm:max-h-[420px] lg:min-h-[300px]">
                       {examsLoading ? (
                         <div className="flex h-full min-h-[260px] items-center justify-center">
                           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

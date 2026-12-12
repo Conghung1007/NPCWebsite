@@ -243,10 +243,10 @@ export function ContactInfoManager() {
       <FloatingContactAdmin />
       <Card>
         <CardHeader>
-          <div className="flex justify-between items-start gap-4">
-            <div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+            <div className="min-w-0">
               <CardTitle className="flex items-center gap-2">
-                <MapPin className="w-5 h-5" />
+                <MapPin className="w-5 h-5 shrink-0" />
                 Quản lý thông tin liên hệ
               </CardTitle>
               <CardDescription>
@@ -254,18 +254,19 @@ export function ContactInfoManager() {
                 dán link Embed Google Maps hoặc để trống — bản đồ sẽ theo địa chỉ.
               </CardDescription>
             </div>
-            <div className="flex gap-2 shrink-0">
+            <div className="flex flex-wrap gap-2 shrink-0">
               {contactInfos.length === 0 && (
                 <Button
                   onClick={handleSeedData}
                   disabled={seedContactInfo.isPending}
                   variant="outline"
+                  className="w-full sm:w-auto"
                 >
                   Tạo dữ liệu mặc định
                 </Button>
               )}
               {!isAdding && (
-                <Button onClick={() => setIsAdding(true)}>
+                <Button onClick={() => setIsAdding(true)} className="w-full sm:w-auto">
                   <Plus className="w-4 h-4 mr-2" />
                   Thêm thông tin
                 </Button>

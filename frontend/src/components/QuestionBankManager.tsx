@@ -883,9 +883,9 @@ export function QuestionBankManager() {
       {/* Controls */}
       <Card>
         <CardContent className="pt-6">
-          <div className="flex flex-col sm:flex-row gap-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             {/* Search */}
-            <div className="flex-1">
+            <div className="min-w-0 flex-1 basis-full lg:basis-auto">
               <div className="relative">
                 <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -899,7 +899,7 @@ export function QuestionBankManager() {
             </div>
             
             {/* Category Filter */}
-            <div className="min-w-[180px]">
+            <div className="w-full sm:w-auto sm:min-w-[180px]">
               <Select value={selectedCategory} onValueChange={setSelectedCategory}>
                 <SelectTrigger data-testid="select-category-filter">
                   <SelectValue placeholder="Lọc theo danh mục" />
@@ -916,7 +916,7 @@ export function QuestionBankManager() {
             </div>
 
             {/* Language Filter */}
-            <div className="min-w-[180px]">
+            <div className="w-full sm:w-auto sm:min-w-[180px]">
               <Select value={selectedLanguage} onValueChange={setSelectedLanguage}>
                 <SelectTrigger data-testid="select-language-filter">
                   <SelectValue placeholder="Lọc theo ngôn ngữ" />
@@ -933,7 +933,7 @@ export function QuestionBankManager() {
             </div>
 
             {/* Items per page selector */}
-            <div className="min-w-[120px]">
+            <div className="w-full sm:w-auto sm:min-w-[120px]">
               <Select value={itemsPerPage.toString()} onValueChange={(value) => {
                 setItemsPerPage(parseInt(value));
                 setCurrentPage(1);
@@ -954,7 +954,7 @@ export function QuestionBankManager() {
               type="button"
               variant="outline"
               onClick={() => setExcelImportOpen(true)}
-              className="flex items-center gap-2"
+              className="flex w-full items-center gap-2 sm:w-auto"
               data-testid="button-import-excel"
             >
               <FileSpreadsheet className="w-4 h-4" />
@@ -962,7 +962,7 @@ export function QuestionBankManager() {
             </Button>
             <Button 
               onClick={handleOpenCreate} 
-              className="flex items-center gap-2"
+              className="flex w-full items-center gap-2 sm:w-auto"
               data-testid="button-add-question"
             >
               <Plus className="w-4 h-4" />
@@ -1073,14 +1073,7 @@ export function QuestionBankManager() {
 
       {/* Create/Edit Question Dialog */}
       <Dialog open={isAddingQuestion || !!editingQuestion} onOpenChange={(open) => !open && cancelForm()}>
-        <DialogContent 
-          className="max-h-[85vh] overflow-y-auto"
-          style={{
-            width: "95vw",
-            maxWidth: "1000px",
-            marginTop: "40px"
-          }}
-        >
+        <DialogContent className="max-h-[90vh] w-[min(1000px,calc(100vw-1rem))] max-w-none overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {editingQuestion ? "Chỉnh sửa câu hỏi" : "Thêm câu hỏi mới"}
@@ -1438,7 +1431,7 @@ export function QuestionBankManager() {
                                 const newUrls = currentUrls.filter((_, i) => i !== idx);
                                 form.setValue(`questions.0.descriptionImageUrls`, newUrls);
                               }}
-                              className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                              className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1597,7 +1590,7 @@ export function QuestionBankManager() {
                                       const newUrls = currentUrls.filter((_, i) => i !== idx);
                                       form.setValue(`questions.${questionIndex}.imageUrls`, newUrls);
                                     }}
-                                    className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                    className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                                   >
                                     <X className="w-3 h-3" />
                                   </button>
@@ -1626,7 +1619,7 @@ export function QuestionBankManager() {
 
                         {/* Options */}
                         <div className="space-y-3">
-                          <div className="flex items-center justify-between">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                             <Label className="text-sm font-medium">Lựa chọn *</Label>
                             <Button
                               type="button"
@@ -1731,7 +1724,7 @@ export function QuestionBankManager() {
                                               };
                                               form.setValue("questions", updatedQuestions);
                                             }}
-                                            className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-4 h-4 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                            className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-4 h-4 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                                           >
                                             <X className="w-2.5 h-2.5" />
                                           </button>

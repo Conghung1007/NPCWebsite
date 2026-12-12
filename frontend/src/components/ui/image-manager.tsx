@@ -223,7 +223,7 @@ export function ImageManager({
   return (
     <div className={className}>
       <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
-        <DialogContent className="max-w-4xl max-h-[95vh] overflow-hidden flex flex-col z-[100]">
+        <DialogContent className="z-[100] flex max-h-[95vh] w-[min(56rem,calc(100vw-1rem))] max-w-none flex-col overflow-hidden">
           <DialogHeader>
             <DialogTitle>Quản lý hình ảnh</DialogTitle>
           </DialogHeader>
@@ -265,14 +265,14 @@ export function ImageManager({
 
               <TabsContent value="existing" className="flex-1 space-y-4 overflow-hidden">
                 <div className="space-y-2 h-full flex flex-col">
-                  <div className="flex-1 overflow-y-auto max-h-[500px]">
+                  <div className="min-h-0 flex-1 overflow-y-auto">
                     {loadingImages ? (
                       <div className="text-center py-8">
                         <Loader2 className="h-6 w-6 animate-spin mx-auto" />
                         <p className="text-sm text-muted-foreground mt-2">Đang tải danh sách hình ảnh...</p>
                       </div>
                     ) : existingImages && Array.isArray(existingImages) && existingImages.length > 0 ? (
-                      <div className="grid grid-cols-3 gap-3 pr-2">
+                      <div className="grid grid-cols-2 gap-3 pr-2 sm:grid-cols-3">
                         {existingImages.map((image, index) => (
                           <Card key={index} className={`image-card cursor-pointer transition-all ${
                             selectedExistingImage === image.url ? 'ring-2 ring-primary' : ''

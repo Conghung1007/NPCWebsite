@@ -194,11 +194,11 @@ export function ArticleManager() {
                 return (
                   <div
                     key={article.id}
-                    className="flex items-center justify-between gap-3 p-4 border rounded-lg hover:bg-gray-50"
+                    className="flex flex-col gap-3 p-4 border rounded-lg hover:bg-gray-50 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 mb-2">
-                        <h3 className="font-medium">{article.title}</h3>
+                        <h3 className="font-medium break-words">{article.title}</h3>
                         <Badge variant="outline">
                           {portalBadgeLabel(article.portal)}
                         </Badge>
@@ -225,7 +225,7 @@ export function ArticleManager() {
                         ) : null}
                       </div>
                     </div>
-                    <div className="flex flex-shrink-0 gap-2">
+                    <div className="flex flex-shrink-0 flex-wrap gap-2">
                       <Button
                         size="sm"
                         variant="outline"

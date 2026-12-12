@@ -596,17 +596,19 @@ export function ExamFormEditor({
     <div className="min-h-screen bg-gray-50 py-12">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
-        <div className="flex items-center mb-8">
+        <div className="mb-8 flex flex-wrap items-center gap-3">
           <Button
             variant="ghost"
             onClick={leaveExamForm}
             disabled={leaveBlocked}
-            className="mr-4"
+            className="shrink-0"
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
             Quay lại
           </Button>
-          <h1 className="text-3xl font-bold text-foreground">{pageTitle}</h1>
+          <h1 className="min-w-0 text-xl font-bold text-foreground sm:text-3xl">
+            {pageTitle}
+          </h1>
         </div>
 
         <Form {...form}>
@@ -960,11 +962,11 @@ export function ExamFormEditor({
                       {/* Audio Upload Progress */}
                       {audioUploadState[section.id]?.isUploading && (
                         <div className="space-y-2 p-3 bg-blue-50 rounded-lg border border-blue-200 mb-3">
-                          <div className="flex justify-between text-sm">
-                            <span className="font-medium text-blue-800 truncate max-w-[200px]">
+                          <div className="flex min-w-0 flex-wrap justify-between gap-2 text-sm">
+                            <span className="min-w-0 max-w-full truncate font-medium text-blue-800 sm:max-w-[200px]">
                               {audioUploadState[section.id]?.fileName}
                             </span>
-                            <span className="text-blue-600 font-medium">
+                            <span className="shrink-0 font-medium text-blue-600">
                               {formatFileSize(audioUploadState[section.id]?.uploadedBytes || 0)} / {formatFileSize(audioUploadState[section.id]?.totalBytes || 0)}
                             </span>
                           </div>
@@ -1408,7 +1410,7 @@ export function ExamFormEditor({
                             type="button"
                             onClick={() => questionSetActions.addQuestionSetToSection(section.id)}
                             variant="outline"
-                            className="w-1/2"
+                            className="w-full sm:w-auto"
                             data-testid={`button-add-question-set-${section.id}`}
                           >
                             <Plus className="w-4 h-4 mr-2" />
@@ -1434,11 +1436,12 @@ export function ExamFormEditor({
             </Card>
 
             {/* Submit Buttons */}
-            <div className="flex justify-end gap-4">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-4">
               <Button
                 type="button"
                 variant="outline"
                 size="lg"
+                className="w-full sm:w-auto"
                 onClick={leaveExamForm}
                 disabled={leaveBlocked}
                 data-testid="button-cancel"
@@ -1448,6 +1451,7 @@ export function ExamFormEditor({
               <Button
                 type="submit"
                 size="lg"
+                className="w-full sm:w-auto"
                 disabled={isPending || !readyToSubmit || isMediaUploading}
                 data-testid="button-create"
               >
@@ -1472,8 +1476,8 @@ export function ExamFormEditor({
           open={dialogState.isOpen} 
           onOpenChange={(open) => setDialogState(open ? dialogState : { isOpen: false, sectionId: "", questionSetId: "" })}
         >
-          <DialogContent className="w-[95vw] max-w-[1000px] max-h-[85vh] flex flex-col gap-0 p-0 top-[55%]">
-            <DialogHeader className="px-6 pt-6 pb-4 border-b">
+          <DialogContent className="flex max-h-[90vh] w-[min(1000px,calc(100vw-1rem))] max-w-none flex-col gap-0 overflow-hidden p-0">
+            <DialogHeader className="border-b px-4 pb-4 pt-6 sm:px-6">
               <DialogTitle>
                 Chọn câu hỏi
               </DialogTitle>
@@ -1482,7 +1486,7 @@ export function ExamFormEditor({
               </DialogDescription>
             </DialogHeader>
 
-            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
               {/* Search */}
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
@@ -1495,8 +1499,8 @@ export function ExamFormEditor({
               </div>
               
               {/* Filter Dropdowns */}
-              <div className="flex gap-4">
-                <div className="flex-1">
+              <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
+                <div className="min-w-0 flex-1">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Lọc theo phần thi</label>
                   <Select value={selectedCategoryFilter} onValueChange={setSelectedCategoryFilter}>
                     <SelectTrigger data-testid="select-category-filter">
@@ -1511,7 +1515,7 @@ export function ExamFormEditor({
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="flex-1">
+                <div className="min-w-0 flex-1">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Lọc theo ngôn ngữ</label>
                   <Select value={selectedLanguageFilter} onValueChange={setSelectedLanguageFilter}>
                     <SelectTrigger data-testid="select-language-filter">
