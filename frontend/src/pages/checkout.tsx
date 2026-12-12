@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useCart,
+  cartKeys,
   formatVnd,
   isClassCartItem,
   isExamPackageCartItem,
@@ -13,11 +14,13 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { useQueryClient } from "@tanstack/react-query";
 
 const CHECKOUT_REDIRECT = "/checkout";
 
 export default function CheckoutPage() {
   const [, setLocation] = useLocation();
+  const queryClient = useQueryClient();
   const { cart, isLoading } = useCart();
   const { user, isAuthenticated } = useAuth();
   const { toast } = useToast();
@@ -72,6 +75,8 @@ export default function CheckoutPage() {
           description: data.message,
         });
       }
+      // Cart stays until paid — refresh so pendingOrder banner is ready
+      await queryClient.invalidateQueries({ queryKey: cartKeys.all });
       setLocation(`/checkout/success?order=${encodeURIComponent(orderCode)}`);
     } catch (err: any) {
       toast({

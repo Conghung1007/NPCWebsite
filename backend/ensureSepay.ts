@@ -31,6 +31,15 @@ export async function ensureSepaySchema(): Promise<void> {
           await pool.query(`ALTER TABLE ${table} ADD COLUMN sepay_code text`);
         }
 
+        if (
+          table === "orders" &&
+          !(await columnExists(table, "source_cart_id"))
+        ) {
+          await pool.query(
+            `ALTER TABLE orders ADD COLUMN source_cart_id varchar`,
+          );
+        }
+
         // Backfill from legacy human code (strip non-alnum) when missing
         await pool.query(`
           UPDATE ${table}

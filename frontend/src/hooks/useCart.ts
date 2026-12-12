@@ -31,12 +31,21 @@ export type CartExamPackageItemView = {
 
 export type CartItemView = CartClassItemView | CartExamPackageItemView;
 
+export type PendingOrderView = {
+  code: string;
+  status: string;
+  totalVnd: number;
+  expiresAt?: string | null;
+  items: Array<{ title: string; priceVnd: number; itemType?: string }>;
+};
+
 export type CartView = {
   id: string;
   items: CartItemView[];
   totalVnd: number;
   hasExamPackages?: boolean;
   hasClasses?: boolean;
+  pendingOrder?: PendingOrderView | null;
 };
 
 export const cartKeys = {
@@ -85,6 +94,23 @@ export function useCart() {
     },
   });
 
+  const cancelPendingOrder = useMutation({
+    mutationFn: async (orderCode: string) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/orders/${encodeURIComponent(orderCode)}/cancel`,
+      );
+      return res.json() as Promise<{ cart?: CartView }>;
+    },
+    onSuccess: (data) => {
+      if (data?.cart) {
+        queryClient.setQueryData(cartKeys.all, data.cart);
+      } else {
+        queryClient.invalidateQueries({ queryKey: cartKeys.all });
+      }
+    },
+  });
+
   const itemCount = cartQuery.data?.items?.length ?? 0;
 
   return {
@@ -96,6 +122,7 @@ export function useCart() {
     /** @deprecated use addClass */
     addItem: addClass,
     removeItem,
+    cancelPendingOrder,
     refetch: cartQuery.refetch,
   };
 }

@@ -558,6 +558,86 @@ export async function expireStalePendingOrders(): Promise<number> {
   return stale.length;
 }
 
+/** Cancel open pending orders tied to a cart (avoid double seat holds / orphan QR). */
+export async function cancelPendingOrdersForCart(
+  cartId: string,
+): Promise<number> {
+  const pending = await db
+    .select()
+    .from(orders)
+    .where(
+      and(eq(orders.sourceCartId, cartId), eq(orders.status, "pending")),
+    );
+  for (const order of pending) {
+    await cancelPendingOrder(order.id);
+  }
+  return pending.length;
+}
+
+export async function getPendingOrderForCart(
+  cartId: string,
+): Promise<(Order & { items: OrderItem[] }) | null> {
+  await expireStalePendingOrders();
+  const [order] = await db
+    .select()
+    .from(orders)
+    .where(
+      and(eq(orders.sourceCartId, cartId), eq(orders.status, "pending")),
+    )
+    .orderBy(desc(orders.createdAt))
+    .limit(1);
+  if (!order) return null;
+  const items = await db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, order.id));
+  return { ...order, items };
+}
+
+export async function getLatestPendingOrderForUser(
+  userId: string,
+): Promise<(Order & { items: OrderItem[] }) | null> {
+  await expireStalePendingOrders();
+  const [order] = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.userId, userId), eq(orders.status, "pending")))
+    .orderBy(desc(orders.createdAt))
+    .limit(1);
+  if (!order) return null;
+  const items = await db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, order.id));
+  return { ...order, items };
+}
+
+/** Re-add order lines into a cart (best-effort; skips unsellable items). */
+export async function restoreOrderItemsToCart(
+  orderId: string,
+  cartId: string,
+): Promise<void> {
+  const items = await db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId));
+  for (const item of items) {
+    try {
+      if (item.itemType === "exam_package" && item.packageId) {
+        await addCartExamPackage(cartId, item.packageId);
+      } else if (item.classSessionId) {
+        await addCartItem(cartId, item.classSessionId);
+      }
+    } catch {
+      // skip lines that can no longer be sold
+    }
+  }
+  await db
+    .update(orders)
+    .set({ sourceCartId: cartId, updatedAt: new Date() })
+    .where(and(eq(orders.id, orderId), eq(orders.status, "pending")));
+}
+
 async function releaseOrderReservations(orderId: string): Promise<void> {
   const items = await db
     .select()
@@ -612,6 +692,8 @@ export async function createPendingOrder(
   input: CreateCheckoutInput,
 ): Promise<{ order: Order; items: OrderItem[] }> {
   await expireStalePendingOrders();
+  // Replace prior unpaid QR for this cart so seats aren't double-held
+  await cancelPendingOrdersForCart(input.cartId);
 
   const cart = await getCartWithItems(input.cartId);
   if (!cart || cart.items.length === 0) {
@@ -668,6 +750,7 @@ export async function createPendingOrder(
         email: input.email.trim().toLowerCase(),
         note: input.note?.trim() || null,
         userId: input.userId || null,
+        sourceCartId: input.cartId,
         totalVnd,
         status: "pending",
         portal: orderPortal,
@@ -707,7 +790,7 @@ export async function createPendingOrder(
       items.push(oi);
     }
 
-    await clearCart(input.cartId);
+    // Keep cart until paid so user can return from QR page without losing items.
     return { order, items };
   } catch (err) {
     for (const id of reservedIds) {
@@ -827,6 +910,23 @@ export async function markOrderPaid(orderId: string): Promise<Order | null> {
     .set({ status: "paid", paidAt: new Date(), updatedAt: new Date() })
     .where(eq(orders.id, orderId))
     .returning();
+
+  // Clear source cart after successful payment
+  if (order.sourceCartId) {
+    try {
+      await clearCart(order.sourceCartId);
+    } catch {
+      // non-fatal
+    }
+  } else if (order.userId) {
+    try {
+      const userCart = await getOrCreateCart({ userId: order.userId });
+      await clearCart(userCart.id);
+    } catch {
+      // non-fatal
+    }
+  }
+
   return updated ?? null;
 }
 

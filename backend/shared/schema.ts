@@ -737,6 +737,8 @@ export const orders = pgTable("orders", {
   email: text("email").notNull(),
   note: text("note"),
   userId: varchar("user_id"),
+  /** Cart that created this order — kept until paid so "back to cart" still shows items */
+  sourceCartId: varchar("source_cart_id"),
   totalVnd: integer("total_vnd").notNull().default(0),
   status: text("status").notNull().default("pending"), // pending | paid | failed | cancelled | expired
   portal: text("portal").notNull().default("luyenthi"),

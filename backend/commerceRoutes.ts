@@ -4,6 +4,7 @@ import {
   addCartItem,
   addCartExamPackage,
   cancelPendingOrder,
+  cancelPendingOrdersForCart,
   createClassSession,
   createCourse,
   createPendingOrder,
@@ -15,6 +16,9 @@ import {
   getOrCreateCart,
   getOrderByCode,
   getOrderBySepayCode,
+  getPendingOrderForCart,
+  getLatestPendingOrderForUser,
+  restoreOrderItemsToCart,
   listClassSessions,
   listCourses,
   listEnrollmentsByClass,
@@ -55,8 +59,25 @@ type SessionReq = Request & {
       portals?: string[] | null;
     };
     cartGuestToken?: string;
+    pendingOrderCode?: string;
   };
 };
+
+function publicPendingOrderPayload(
+  order: NonNullable<Awaited<ReturnType<typeof getPendingOrderForCart>>>,
+) {
+  return {
+    code: order.code,
+    status: order.status,
+    totalVnd: order.totalVnd,
+    expiresAt: order.expiresAt,
+    items: order.items.map((i) => ({
+      title: i.title,
+      priceVnd: i.priceVnd,
+      itemType: i.itemType,
+    })),
+  };
+}
 
 function requireAdminOrManager(req: any, res: any, next: any) {
   const sessionUser = req.session?.user;
@@ -451,8 +472,38 @@ export function registerCommerceRoutes(app: Express) {
   app.get("/api/cart", async (req, res) => {
     try {
       const cart = await resolveCart(req as SessionReq, res);
-      const full = await getCartWithItems(cart.id);
-      res.json(full || { ...cart, items: [], totalVnd: 0 });
+      let full = await getCartWithItems(cart.id);
+      let pending = await getPendingOrderForCart(cart.id);
+      const sessionReq = req as SessionReq;
+
+      // Recover carts cleared by older checkout (before keep-until-paid)
+      if (!pending && (full?.items.length ?? 0) === 0) {
+        let orphan =
+          (sessionReq.session.pendingOrderCode
+            ? await getOrderByCode(sessionReq.session.pendingOrderCode)
+            : null) || null;
+        if (orphan && orphan.status !== "pending") orphan = null;
+        if (!orphan && sessionReq.session?.user?.id) {
+          orphan = await getLatestPendingOrderForUser(
+            sessionReq.session.user.id,
+          );
+        }
+        if (orphan?.status === "pending") {
+          await restoreOrderItemsToCart(orphan.id, cart.id);
+          full = await getCartWithItems(cart.id);
+          pending = await getPendingOrderForCart(cart.id);
+        }
+      }
+
+      if (pending) {
+        sessionReq.session.pendingOrderCode = pending.code;
+      } else if (sessionReq.session.pendingOrderCode) {
+        delete sessionReq.session.pendingOrderCode;
+      }
+      res.json({
+        ...(full || { ...cart, items: [], totalVnd: 0 }),
+        pendingOrder: pending ? publicPendingOrderPayload(pending) : null,
+      });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Không tải được giỏ hàng" });
@@ -480,13 +531,18 @@ export function registerCommerceRoutes(app: Express) {
       }
 
       const cart = await resolveCart(req as SessionReq, res);
+      await cancelPendingOrdersForCart(cart.id);
+      delete (req as SessionReq).session.pendingOrderCode;
       if (packageId) {
         await addCartExamPackage(cart.id, packageId);
       } else {
         await addCartItem(cart.id, classSessionId);
       }
       const full = await getCartWithItems(cart.id);
-      res.status(201).json(full);
+      res.status(201).json({
+        ...(full || { ...cart, items: [], totalVnd: 0 }),
+        pendingOrder: null,
+      });
     } catch (error: any) {
       console.error(error);
       res.status(400).json({ message: error?.message || "Không thêm được vào giỏ" });
@@ -496,9 +552,14 @@ export function registerCommerceRoutes(app: Express) {
   app.delete("/api/cart/items/:id", async (req, res) => {
     try {
       const cart = await resolveCart(req as SessionReq, res);
+      await cancelPendingOrdersForCart(cart.id);
+      delete (req as SessionReq).session.pendingOrderCode;
       await removeCartItem(cart.id, req.params.id);
       const full = await getCartWithItems(cart.id);
-      res.json(full || { ...cart, items: [], totalVnd: 0 });
+      res.json({
+        ...(full || { ...cart, items: [], totalVnd: 0 }),
+        pendingOrder: null,
+      });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Không xóa được mục giỏ hàng" });
@@ -527,6 +588,8 @@ export function registerCommerceRoutes(app: Express) {
         note: body.note,
         userId: sessionUser?.id || null,
       });
+
+      (req as SessionReq).session.pendingOrderCode = order.code;
 
       const payment = await buildSepayOrderPayment({
         portal: order.portal || "luyenthi",
@@ -729,8 +792,32 @@ export function registerCommerceRoutes(app: Express) {
     try {
       const order = await getOrderByCode(req.params.code);
       if (!order) return res.status(404).json({ message: "Không tìm thấy đơn" });
+      if (order.status !== "pending") {
+        return res.status(400).json({ message: "Chỉ hủy được đơn đang chờ thanh toán" });
+      }
+
+      const sessionReq = req as SessionReq;
+      const sessionUser = sessionReq.session?.user;
+      const cart = await resolveCart(sessionReq, res);
+      const ownedByCart = order.sourceCartId && order.sourceCartId === cart.id;
+      const ownedByUser =
+        sessionUser?.id && order.userId && sessionUser.id === order.userId;
+      const ownedBySession =
+        sessionReq.session.pendingOrderCode === order.code;
+      if (!ownedByCart && !ownedByUser && !ownedBySession) {
+        return res.status(403).json({ message: "Không có quyền hủy đơn này" });
+      }
+
       const updated = await cancelPendingOrder(order.id);
-      res.json(updated);
+      delete sessionReq.session.pendingOrderCode;
+      const full = await getCartWithItems(cart.id);
+      res.json({
+        order: updated,
+        cart: {
+          ...(full || { ...cart, items: [], totalVnd: 0 }),
+          pendingOrder: null,
+        },
+      });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Không hủy được đơn" });

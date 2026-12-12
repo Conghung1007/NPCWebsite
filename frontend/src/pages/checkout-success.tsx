@@ -1,11 +1,12 @@
-import { useEffect, useMemo } from "react";
-import { Link, useSearch } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { formatVnd } from "@/hooks/useCart";
+import { cartKeys, formatVnd } from "@/hooks/useCart";
 import { CheckCircle, Clock, XCircle } from "lucide-react";
-import { apiFetch } from "@/lib/queryClient";
+import { apiFetch, apiRequest } from "@/lib/queryClient";
 import { tnjsTrainingHref } from "@/lib/portal";
+import { useToast } from "@/hooks/use-toast";
 import {
   SepayQrPayment,
   type SepayPaymentInfo,
@@ -13,6 +14,10 @@ import {
 
 export default function CheckoutSuccessPage() {
   const search = useSearch();
+  const [, setLocation] = useLocation();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [cancelling, setCancelling] = useState(false);
   const { orderCode, orderType } = useMemo(() => {
     const params = new URLSearchParams(search);
     return {
@@ -44,6 +49,41 @@ export default function CheckoutSuccessPage() {
   useEffect(() => {
     if (orderCode) refetch();
   }, [orderCode, refetch]);
+
+  useEffect(() => {
+    if (data?.status === "paid") {
+      queryClient.invalidateQueries({ queryKey: cartKeys.all });
+    }
+  }, [data?.status, queryClient]);
+
+  const handleCancelAndEditCart = async () => {
+    if (!orderCode || isExamPackage) {
+      setLocation("/cart");
+      return;
+    }
+    setCancelling(true);
+    try {
+      await apiRequest(
+        "POST",
+        `/api/orders/${encodeURIComponent(orderCode)}/cancel`,
+      );
+      await queryClient.invalidateQueries({ queryKey: cartKeys.all });
+      toast({
+        title: "Đã hủy đơn chờ",
+        description: "Giỏ hàng vẫn còn — bạn có thể sửa rồi thanh toán lại.",
+      });
+      setLocation("/cart");
+    } catch (err: any) {
+      toast({
+        title: "Không hủy được đơn",
+        description: err?.message || "Vẫn có thể mở giỏ hàng.",
+        variant: "destructive",
+      });
+      setLocation("/cart");
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   if (!orderCode) {
     return (
@@ -174,11 +214,23 @@ export default function CheckoutSuccessPage() {
               </a>
             </>
           ) : (
-            <Link href="/cart" className="w-full sm:w-auto">
-              <Button variant="outline" className="w-full">
-                Quay lại giỏ hàng
-              </Button>
-            </Link>
+            <>
+              <Link href="/cart" className="w-full sm:w-auto">
+                <Button variant="outline" className="w-full">
+                  Quay lại giỏ hàng
+                </Button>
+              </Link>
+              {!isExamPackage ? (
+                <Button
+                  variant="ghost"
+                  className="w-full sm:w-auto text-muted-foreground"
+                  disabled={cancelling}
+                  onClick={handleCancelAndEditCart}
+                >
+                  {cancelling ? "Đang hủy..." : "Hủy đơn & sửa giỏ"}
+                </Button>
+              ) : null}
+            </>
           )}
         </div>
       </div>

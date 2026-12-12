@@ -13,12 +13,15 @@ import {
 } from "@/lib/examPackageDisplay";
 import { ExamPackagesSection } from "@/components/ExamPackagesSection";
 import { TNJS } from "@/lib/tnjsTheme";
-import { Trash2, ShoppingBag, ArrowRight, BookOpen } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { Trash2, ShoppingBag, ArrowRight, BookOpen, Clock } from "lucide-react";
 
 export default function CartPage() {
   const [, setLocation] = useLocation();
-  const { cart, isLoading, removeItem } = useCart();
+  const { cart, isLoading, removeItem, cancelPendingOrder } = useCart();
+  const { toast } = useToast();
   const items = cart?.items ?? [];
+  const pending = cart?.pendingOrder ?? null;
 
   if (isLoading) {
     return (
@@ -32,6 +35,62 @@ export default function CartPage() {
     <div className="min-h-screen bg-gradient-to-b from-emerald-50/60 to-white">
       <div className="mx-auto max-w-3xl px-4 py-12">
         <h1 className="mb-8 font-serif text-3xl font-bold">Giỏ hàng</h1>
+
+        {pending ? (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/90 p-4 sm:p-5">
+            <div className="flex items-start gap-3">
+              <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-amber-950">
+                  Đơn đang chờ thanh toán
+                </p>
+                <p className="mt-1 text-sm text-amber-900/80 break-all">
+                  Mã {pending.code} · {formatVnd(pending.totalVnd)}
+                </p>
+                <p className="mt-1 text-sm text-amber-900/70">
+                  Giỏ vẫn giữ các mục này. Quét QR để hoàn tất, hoặc hủy đơn nếu
+                  muốn sửa giỏ.
+                </p>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    className="w-full sm:w-auto"
+                    onClick={() =>
+                      setLocation(
+                        `/checkout/success?order=${encodeURIComponent(pending.code)}`,
+                      )
+                    }
+                  >
+                    Tiếp tục thanh toán
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    disabled={cancelPendingOrder.isPending}
+                    onClick={async () => {
+                      try {
+                        await cancelPendingOrder.mutateAsync(pending.code);
+                        toast({
+                          title: "Đã hủy đơn chờ",
+                          description: "Bạn có thể sửa giỏ và thanh toán lại.",
+                        });
+                      } catch (err: any) {
+                        toast({
+                          title: "Không hủy được đơn",
+                          description: err?.message || "Thử lại sau",
+                          variant: "destructive",
+                        });
+                      }
+                    }}
+                  >
+                    {cancelPendingOrder.isPending
+                      ? "Đang hủy..."
+                      : "Hủy đơn chờ"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {items.length === 0 ? (
           <div className="border border-dashed border-emerald-200 bg-white/80 px-4 py-12 text-center sm:py-16">
