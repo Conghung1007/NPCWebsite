@@ -1,5 +1,5 @@
 import { and, eq, lt } from "drizzle-orm";
-import { randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import { db } from "./db";
 import {
   examLevelEntitlements,
@@ -18,7 +18,7 @@ const ORDER_TTL_MS = 30 * 60 * 1000;
 
 function generateOrderCode(): string {
   const n = Date.now().toString(36).toUpperCase();
-  const r = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const r = randomBytes(5).toString("hex").toUpperCase();
   return `EP-${n}-${r}`;
 }
 
@@ -114,7 +114,16 @@ export async function createExamPackageOrder(input: {
     )
     .limit(1);
   if (existingPending) {
-    return { order: existingPending, pkg };
+    const [refreshed] = await db
+      .update(examPackageOrders)
+      .set({
+        amountVnd: pkg.priceVnd,
+        expiresAt: new Date(Date.now() + ORDER_TTL_MS),
+        updatedAt: new Date(),
+      })
+      .where(eq(examPackageOrders.id, existingPending.id))
+      .returning();
+    return { order: refreshed ?? existingPending, pkg };
   }
 
   const sepayCode = await generateUniqueSepayCode();
@@ -199,7 +208,31 @@ export async function fulfillExamPackageOrder(
       .from(examPackageOrders)
       .where(eq(examPackageOrders.id, orderId))
       .limit(1);
-    if (existing?.status === "paid") return existing;
+    if (existing?.status === "paid") {
+      // Retry entitlement if paid claim succeeded earlier but activate failed
+      if (!existing.entitlementId) {
+        try {
+          const ent = await activateEntitlementForPackage({
+            userId: existing.userId,
+            packageId: existing.packageId,
+            reviewedBy: "sepay",
+            note: `SePay retry ${existing.code}`,
+          });
+          const [patched] = await db
+            .update(examPackageOrders)
+            .set({ entitlementId: ent.id, updatedAt: new Date() })
+            .where(eq(examPackageOrders.id, orderId))
+            .returning();
+          return patched ?? existing;
+        } catch (err) {
+          console.error(
+            "fulfillExamPackageOrder entitlement retry error:",
+            err,
+          );
+        }
+      }
+      return existing;
+    }
     return existing ?? null;
   }
 

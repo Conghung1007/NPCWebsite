@@ -13,6 +13,8 @@ export type ReceivingBank = {
   accountName: string;
   source: "sepay" | "env" | "cpanel";
   sepayAccountId?: string;
+  /** SePay connection active flag (NAPAS-only accounts may be inactive=false) */
+  active?: boolean;
 };
 
 type SepayBankAccount = {
@@ -64,6 +66,7 @@ function normalizeAccount(raw: SepayBankAccount): ReceivingBank | null {
     accountName,
     source: "sepay",
     sepayAccountId: raw.id ? String(raw.id) : undefined,
+    active: isActiveFlag(raw.active),
   };
 }
 
@@ -158,7 +161,9 @@ function pickPreferred(accounts: ReceivingBank[]): ReceivingBank | null {
     const hit = accounts.find((a) => a.sepayAccountId === preferredId);
     if (hit) return hit;
   }
-  return accounts[0];
+  // Prefer API-connected active accounts; fall back to NAPAS-only (active=false)
+  const active = accounts.filter((a) => a.active === true);
+  return (active[0] || accounts[0]) ?? null;
 }
 
 /**

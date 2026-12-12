@@ -26,6 +26,7 @@ import {
   markOrderPaid,
   mergeGuestCartIntoUser,
   removeCartItem,
+  reviveAndMarkOrderPaid,
   updateClassSession,
   updateCourse,
   getOrderStats,
@@ -692,21 +693,6 @@ export function registerCommerceRoutes(app: Express) {
         return res.status(200).json({ success: true });
       }
 
-      // Validate destination STK matches our receiving account when present
-      if (payload.accountNumber) {
-        const bank = await resolveReceivingBank("luyenthi");
-        if (
-          bank?.accountNumber &&
-          !accountNumbersMatch(payload.accountNumber, bank.accountNumber)
-        ) {
-          console.warn(
-            "[sepay-webhook] accountNumber mismatch for",
-            sepayCode,
-          );
-          return res.status(200).json({ success: true });
-        }
-      }
-
       // Idempotency log — on duplicate still attempt fulfill (mark paid is idempotent)
       let duplicateEvent = false;
       try {
@@ -726,44 +712,125 @@ export function registerCommerceRoutes(app: Express) {
         }
       }
 
+      const tagEvent = async (orderKind: string, orderId?: string) => {
+        if (duplicateEvent) return;
+        await db
+          .update(paymentWebhookEvents)
+          .set({
+            orderKind,
+            orderId: orderId || null,
+          })
+          .where(
+            and(
+              eq(paymentWebhookEvents.provider, "sepay"),
+              eq(paymentWebhookEvents.externalId, String(payload.id)),
+            ),
+          );
+      };
+
       const order = await getOrderBySepayCode(sepayCode);
       if (order) {
-        if (order.status === "pending" && order.totalVnd <= amount) {
-          await markOrderPaid(order.id);
-        }
-        if (!duplicateEvent) {
-          await db
-            .update(paymentWebhookEvents)
-            .set({ orderKind: "commerce", orderId: order.id })
-            .where(
-              and(
-                eq(paymentWebhookEvents.provider, "sepay"),
-                eq(paymentWebhookEvents.externalId, String(payload.id)),
-              ),
+        // Validate STK against the portal this order belongs to
+        if (payload.accountNumber) {
+          const bank = await resolveReceivingBank(order.portal || "luyenthi");
+          if (
+            bank?.accountNumber &&
+            !accountNumbersMatch(payload.accountNumber, bank.accountNumber)
+          ) {
+            console.warn(
+              "[sepay-webhook] accountNumber mismatch for",
+              sepayCode,
             );
+            await tagEvent("account_mismatch", order.id);
+            return res.status(200).json({ success: true });
+          }
         }
+
+        if (order.status === "pending") {
+          if (order.totalVnd > amount) {
+            console.warn(
+              "[sepay-webhook] underpay",
+              sepayCode,
+              amount,
+              order.totalVnd,
+            );
+            await tagEvent("underpay", order.id);
+            return res.status(200).json({ success: true });
+          }
+          await markOrderPaid(order.id);
+          await tagEvent("commerce", order.id);
+          return res.status(200).json({ success: true });
+        }
+
+        if (
+          (order.status === "cancelled" || order.status === "expired") &&
+          order.totalVnd <= amount
+        ) {
+          const revived = await reviveAndMarkOrderPaid(order.id);
+          if (revived) {
+            await tagEvent("commerce_late", order.id);
+            return res.status(200).json({ success: true });
+          }
+          console.warn(
+            "[sepay-webhook] late payment unmatched (no capacity)",
+            sepayCode,
+          );
+          await tagEvent("unmatched_late", order.id);
+          return res.status(200).json({ success: true });
+        }
+
+        await tagEvent("commerce", order.id);
         return res.status(200).json({ success: true });
       }
 
       const examOrder = await getExamPackageOrderBySepayCode(sepayCode);
       if (examOrder) {
-        if (examOrder.status === "pending" && examOrder.amountVnd <= amount) {
+        if (payload.accountNumber) {
+          const bank = await resolveReceivingBank("luyenthi");
+          if (
+            bank?.accountNumber &&
+            !accountNumbersMatch(payload.accountNumber, bank.accountNumber)
+          ) {
+            await tagEvent("account_mismatch", examOrder.id);
+            return res.status(200).json({ success: true });
+          }
+        }
+
+        if (examOrder.status === "pending") {
+          if (examOrder.amountVnd > amount) {
+            await tagEvent("underpay", examOrder.id);
+            return res.status(200).json({ success: true });
+          }
+          await fulfillExamPackageOrder(examOrder.id);
+          await tagEvent("exam_package", examOrder.id);
+          return res.status(200).json({ success: true });
+        }
+
+        if (
+          (examOrder.status === "cancelled" ||
+            examOrder.status === "expired") &&
+          examOrder.amountVnd <= amount
+        ) {
+          const { examPackageOrders } = await import("@shared/schema");
+          await db
+            .update(examPackageOrders)
+            .set({ status: "pending", updatedAt: new Date() })
+            .where(eq(examPackageOrders.id, examOrder.id));
+          await fulfillExamPackageOrder(examOrder.id);
+          await tagEvent("exam_package_late", examOrder.id);
+          return res.status(200).json({ success: true });
+        }
+
+        // Already paid — still retry entitlement if needed
+        if (examOrder.status === "paid") {
           await fulfillExamPackageOrder(examOrder.id);
         }
-        if (!duplicateEvent) {
-          await db
-            .update(paymentWebhookEvents)
-            .set({ orderKind: "exam_package", orderId: examOrder.id })
-            .where(
-              and(
-                eq(paymentWebhookEvents.provider, "sepay"),
-                eq(paymentWebhookEvents.externalId, String(payload.id)),
-              ),
-            );
-        }
+        await tagEvent("exam_package", examOrder.id);
         return res.status(200).json({ success: true });
       }
 
+      console.warn("[sepay-webhook] unmatched code", sepayCode);
+      await tagEvent("unmatched");
       return res.status(200).json({ success: true });
     } catch (error) {
       console.error("SePay IPN/webhook error:", error);
@@ -788,20 +855,16 @@ export function registerCommerceRoutes(app: Express) {
       const order = await getOrderByCode(req.params.code);
       if (!order) return res.status(404).json({ message: "Không tìm thấy đơn" });
 
-      const email =
-        typeof req.query.email === "string"
-          ? req.query.email.trim().toLowerCase()
-          : "";
-      const phone =
-        typeof req.query.phone === "string" ? req.query.phone.trim() : "";
       const sessionUser = (req as SessionReq).session?.user;
       const isAdmin =
         sessionUser &&
         (sessionUser.role === "admin" || sessionUser.role === "manager");
-      const isOwner =
-        (sessionUser && order.userId && sessionUser.id === order.userId) ||
-        (email && email === order.email) ||
-        (phone && phone === order.phone);
+      // Session owner only — never treat query email/phone as auth (PII leak)
+      const isOwner = !!(
+        sessionUser &&
+        order.userId &&
+        sessionUser.id === order.userId
+      );
 
       const payment =
         order.status === "pending"
@@ -830,8 +893,8 @@ export function registerCommerceRoutes(app: Express) {
         payment,
       };
 
+      // Polling success page with order code only — minimal payload (no PII)
       if (!isAdmin && !isOwner) {
-        // Allow polling success page with only order code (code is unguessable)
         return res.json(publicPayload);
       }
 

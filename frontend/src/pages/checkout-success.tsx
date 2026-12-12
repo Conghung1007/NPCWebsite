@@ -12,6 +12,27 @@ import {
   type SepayPaymentInfo,
 } from "@/components/SepayQrPayment";
 
+function useCountdown(expiresAt?: string | null) {
+  const [leftMs, setLeftMs] = useState<number | null>(null);
+  useEffect(() => {
+    if (!expiresAt) {
+      setLeftMs(null);
+      return;
+    }
+    const tick = () => {
+      setLeftMs(Math.max(0, new Date(expiresAt).getTime() - Date.now()));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [expiresAt]);
+  if (leftMs == null) return null;
+  const totalSec = Math.floor(leftMs / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return { leftMs, label: `${m}:${String(s).padStart(2, "0")}`, expired: leftMs <= 0 };
+}
+
 export default function CheckoutSuccessPage() {
   const search = useSearch();
   const [, setLocation] = useLocation();
@@ -55,6 +76,14 @@ export default function CheckoutSuccessPage() {
       queryClient.invalidateQueries({ queryKey: cartKeys.all });
     }
   }, [data?.status, queryClient]);
+
+  const countdown = useCountdown(
+    data?.status === "pending" ? data?.expiresAt : null,
+  );
+
+  useEffect(() => {
+    if (countdown?.expired) refetch();
+  }, [countdown?.expired, refetch]);
 
   const handleCancelAndEditCart = async () => {
     if (!orderCode) {
@@ -117,6 +146,8 @@ export default function CheckoutSuccessPage() {
         : "Cảm ơn bạn đã đăng ký. Trí Nhân Academy sẽ liên hệ xác nhận lịch học.";
 
   const payment = data?.payment as SepayPaymentInfo | null | undefined;
+  const qrExpired = !!countdown?.expired;
+  const showQr = status === "pending" && !!payment && !qrExpired;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-emerald-50/60 to-white">
@@ -133,6 +164,17 @@ export default function CheckoutSuccessPage() {
               {paidMessage}
             </p>
           </>
+        ) : status === "pending" && qrExpired ? (
+          <>
+            <XCircle className="w-14 h-14 sm:w-16 sm:h-16 text-red-500 mx-auto mb-4" />
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
+              QR đã hết hạn
+            </h1>
+            <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
+              Đừng chuyển khoản với mã cũ. Tạo lại đơn từ giỏ để nhận QR mới. Nếu
+              đã chuyển nhầm, giữ biên lai và liên hệ hỗ trợ.
+            </p>
+          </>
         ) : status === "pending" ? (
           <>
             <Clock className="w-14 h-14 sm:w-16 sm:h-16 text-amber-500 mx-auto mb-4" />
@@ -142,15 +184,10 @@ export default function CheckoutSuccessPage() {
             <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
               Sau khi chuyển khoản đúng nội dung, đơn sẽ tự xác nhận trong vài
               giây.
-              {data?.expiresAt ? (
+              {countdown ? (
                 <>
                   {" "}
-                  QR hết hạn lúc{" "}
-                  {new Date(data.expiresAt).toLocaleTimeString("vi-VN", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                  .
+                  Còn <span className="font-semibold text-amber-700">{countdown.label}</span>.
                 </>
               ) : null}
             </p>
@@ -179,9 +216,9 @@ export default function CheckoutSuccessPage() {
           </>
         )}
 
-        {status === "pending" && payment ? (
+        {showQr ? (
           <div className="mb-6">
-            <SepayQrPayment payment={payment} />
+            <SepayQrPayment payment={payment!} />
           </div>
         ) : null}
 

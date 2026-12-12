@@ -20,7 +20,7 @@ import {
   type Order,
   type OrderItem,
 } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import {
   activateEntitlementForPackage,
   countExamsInPackage,
@@ -537,7 +537,7 @@ export async function clearCart(cartId: string): Promise<void> {
 
 function generateOrderCode(): string {
   const stamp = Date.now().toString(36).toUpperCase();
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const rand = randomBytes(5).toString("hex").toUpperCase();
   return `NPC-${stamp}-${rand}`;
 }
 
@@ -744,6 +744,7 @@ export async function createPendingOrder(
         email: input.email.trim().toLowerCase(),
         note: input.note?.trim() || null,
         userId: input.userId || existing.userId || null,
+        expiresAt: new Date(Date.now() + ORDER_PENDING_TTL_MS),
         updatedAt: new Date(),
       })
       .where(eq(orders.id, existing.id))
@@ -1010,6 +1011,64 @@ export async function cancelPendingOrder(orderId: string): Promise<Order | null>
   }
   await releaseOrderReservations(orderId);
   return claimed;
+}
+
+/**
+ * Customer paid after cancel/expiry — re-hold seats and mark paid.
+ * Returns paid order, or null if seats unavailable / wrong status.
+ */
+export async function reviveAndMarkOrderPaid(
+  orderId: string,
+): Promise<Order | null> {
+  const [row] = await db.select().from(orders).where(eq(orders.id, orderId));
+  if (!row) return null;
+  if (row.status === "paid") return row;
+  if (row.status !== "cancelled" && row.status !== "expired") return null;
+
+  const items = await db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId));
+
+  const reservedIds: string[] = [];
+  try {
+    for (const item of items) {
+      if (item.itemType !== "class" || !item.classSessionId) continue;
+      const ok = await reserveSeat(item.classSessionId);
+      if (!ok) {
+        throw new Error("Hết chỗ khi nhận thanh toán muộn");
+      }
+      reservedIds.push(item.classSessionId);
+    }
+
+    const [pending] = await db
+      .update(orders)
+      .set({ status: "pending", updatedAt: new Date() })
+      .where(
+        and(
+          eq(orders.id, orderId),
+          sql`${orders.status} IN ('cancelled', 'expired')`,
+        ),
+      )
+      .returning();
+    if (!pending) {
+      throw new Error("Không khôi phục được đơn");
+    }
+    return await markOrderPaid(orderId);
+  } catch (err) {
+    for (const id of reservedIds) {
+      await db
+        .update(classSessions)
+        .set({
+          reservedCount: sql`GREATEST(${classSessions.reservedCount} - 1, 0)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(classSessions.id, id));
+      await refreshSessionFullStatus(id);
+    }
+    console.warn("[reviveAndMarkOrderPaid]", err);
+    return null;
+  }
 }
 
 export async function listOrders(opts?: {
