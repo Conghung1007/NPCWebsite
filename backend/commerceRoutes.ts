@@ -585,6 +585,14 @@ export function registerCommerceRoutes(app: Express) {
         });
       }
 
+      const bank = await resolveReceivingBank("luyenthi");
+      if (!bank) {
+        return res.status(503).json({
+          message:
+            "Chưa cấu hình STK nhận tiền (SePay). Không tạo đơn thanh toán.",
+        });
+      }
+
       const { order, items, reused } = await createPendingOrder({
         cartId: cart.id,
         fullName: body.fullName,
@@ -635,11 +643,9 @@ export function registerCommerceRoutes(app: Express) {
   // https://trinhanacademy.com/api/webhooks/sepay
   const handleSepayIpn = async (req: any, res: any) => {
     try {
+      // Prefer Express req.ip (respects trust proxy). Avoid raw XFF spoofing.
       const clientIp = String(
-        req.ip ||
-          req.headers["x-forwarded-for"]?.toString().split(",")[0]?.trim() ||
-          req.socket?.remoteAddress ||
-          "",
+        req.ip || req.socket?.remoteAddress || "",
       );
       if (!isSepayWebhookIpAllowed(clientIp)) {
         console.warn("[sepay-webhook] blocked IP", clientIp);
@@ -648,6 +654,16 @@ export function registerCommerceRoutes(app: Express) {
 
       if (!verifySepayWebhookAuth(req)) {
         return res.status(401).json({ success: false });
+      }
+
+      await expireStalePendingOrders();
+      try {
+        const { expireStaleExamPackageOrders } = await import(
+          "./examPackageCheckout"
+        );
+        await expireStaleExamPackageOrders();
+      } catch {
+        // non-fatal
       }
 
       const payload = parseSepayWebhookBody(req.body);

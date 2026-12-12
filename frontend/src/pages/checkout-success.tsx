@@ -57,29 +57,31 @@ export default function CheckoutSuccessPage() {
   }, [data?.status, queryClient]);
 
   const handleCancelAndEditCart = async () => {
-    if (!orderCode || isExamPackage) {
-      setLocation("/cart");
+    if (!orderCode) {
+      setLocation(isExamPackage ? "/" : "/cart");
       return;
     }
     setCancelling(true);
     try {
-      await apiRequest(
-        "POST",
-        `/api/orders/${encodeURIComponent(orderCode)}/cancel`,
-      );
+      const path = isExamPackage
+        ? `/api/exam-package-orders/${encodeURIComponent(orderCode)}/cancel`
+        : `/api/orders/${encodeURIComponent(orderCode)}/cancel`;
+      await apiRequest("POST", path);
       await queryClient.invalidateQueries({ queryKey: cartKeys.all });
       toast({
         title: "Đã hủy đơn chờ",
-        description: "Giỏ hàng vẫn còn — bạn có thể sửa rồi thanh toán lại.",
+        description: isExamPackage
+          ? "Bạn có thể mua lại gói khi sẵn sàng."
+          : "Giỏ hàng vẫn còn — bạn có thể sửa rồi thanh toán lại.",
       });
-      setLocation("/cart");
+      setLocation(isExamPackage ? "/" : "/cart");
     } catch (err: any) {
       toast({
         title: "Không hủy được đơn",
-        description: err?.message || "Vẫn có thể mở giỏ hàng.",
+        description: err?.message || "Thử lại sau.",
         variant: "destructive",
       });
-      setLocation("/cart");
+      if (!isExamPackage) setLocation("/cart");
     } finally {
       setCancelling(false);
     }
@@ -237,26 +239,36 @@ export default function CheckoutSuccessPage() {
               </a>
             </>
           ) : status === "expired" || status === "cancelled" ? (
-            <Link href="/cart" className="w-full sm:w-auto">
-              <Button className="w-full">Về giỏ hàng & tạo lại</Button>
+            <Link
+              href={isExamPackage ? "/" : "/cart"}
+              className="w-full sm:w-auto"
+            >
+              <Button className="w-full">
+                {isExamPackage ? "Về trang luyện thi" : "Về giỏ hàng & tạo lại"}
+              </Button>
             </Link>
           ) : (
             <>
-              <Link href="/cart" className="w-full sm:w-auto">
+              <Link
+                href={isExamPackage ? "/" : "/cart"}
+                className="w-full sm:w-auto"
+              >
                 <Button variant="outline" className="w-full">
-                  Quay lại giỏ hàng
+                  {isExamPackage ? "Về trang luyện thi" : "Quay lại giỏ hàng"}
                 </Button>
               </Link>
-              {!isExamPackage ? (
-                <Button
-                  variant="ghost"
-                  className="w-full sm:w-auto text-muted-foreground"
-                  disabled={cancelling}
-                  onClick={handleCancelAndEditCart}
-                >
-                  {cancelling ? "Đang hủy..." : "Hủy đơn & sửa giỏ"}
-                </Button>
-              ) : null}
+              <Button
+                variant="ghost"
+                className="w-full sm:w-auto text-muted-foreground"
+                disabled={cancelling}
+                onClick={handleCancelAndEditCart}
+              >
+                {cancelling
+                  ? "Đang hủy..."
+                  : isExamPackage
+                    ? "Hủy đơn chờ"
+                    : "Hủy đơn & sửa giỏ"}
+              </Button>
             </>
           )}
         </div>

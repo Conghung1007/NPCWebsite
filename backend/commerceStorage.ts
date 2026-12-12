@@ -914,12 +914,21 @@ export async function getOrderBySepayCode(
 }
 
 export async function markOrderPaid(orderId: string): Promise<Order | null> {
-  const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
-  if (!order) return null;
-  if (order.status === "paid") return order; // idempotent
+  // Atomic claim — only one concurrent webhook/fulfillment wins
+  const [claimed] = await db
+    .update(orders)
+    .set({ status: "paid", paidAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(orders.id, orderId), eq(orders.status, "pending")))
+    .returning();
 
-  if (order.status !== "pending") {
-    throw new Error(`Không thể thanh toán đơn ở trạng thái ${order.status}`);
+  if (!claimed) {
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    if (!existing) return null;
+    if (existing.status === "paid") return existing; // idempotent
+    throw new Error(`Không thể thanh toán đơn ở trạng thái ${existing.status}`);
   }
 
   const items = await db
@@ -928,13 +937,13 @@ export async function markOrderPaid(orderId: string): Promise<Order | null> {
     .where(eq(orderItems.orderId, orderId));
 
   for (const item of items) {
-    if (item.itemType === "exam_package" && item.packageId && order.userId) {
+    if (item.itemType === "exam_package" && item.packageId && claimed.userId) {
       try {
         await activateEntitlementForPackage({
-          userId: order.userId,
+          userId: claimed.userId,
           packageId: item.packageId,
           reviewedBy: "sepay",
-          note: `Đơn ${order.code}`,
+          note: `Đơn ${claimed.code}`,
         });
       } catch {
         // entitlement may already exist — order still paid
@@ -955,11 +964,11 @@ export async function markOrderPaid(orderId: string): Promise<Order | null> {
     try {
       await db.insert(enrollments).values({
         classSessionId: item.classSessionId,
-        orderId: order.id,
-        userId: order.userId,
-        fullName: order.fullName,
-        phone: order.phone,
-        email: order.email,
+        orderId: claimed.id,
+        userId: claimed.userId,
+        fullName: claimed.fullName,
+        phone: claimed.phone,
+        email: claimed.email,
       });
     } catch {
       // unique phone+class — still count as paid order item
@@ -967,41 +976,40 @@ export async function markOrderPaid(orderId: string): Promise<Order | null> {
     await refreshSessionFullStatus(item.classSessionId);
   }
 
-  const [updated] = await db
-    .update(orders)
-    .set({ status: "paid", paidAt: new Date(), updatedAt: new Date() })
-    .where(eq(orders.id, orderId))
-    .returning();
-
   // Clear source cart after successful payment
-  if (order.sourceCartId) {
+  if (claimed.sourceCartId) {
     try {
-      await clearCart(order.sourceCartId);
+      await clearCart(claimed.sourceCartId);
     } catch {
       // non-fatal
     }
-  } else if (order.userId) {
+  } else if (claimed.userId) {
     try {
-      const userCart = await getOrCreateCart({ userId: order.userId });
+      const userCart = await getOrCreateCart({ userId: claimed.userId });
       await clearCart(userCart.id);
     } catch {
       // non-fatal
     }
   }
 
-  return updated ?? null;
+  return claimed;
 }
 
 export async function cancelPendingOrder(orderId: string): Promise<Order | null> {
-  const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
-  if (!order || order.status !== "pending") return order ?? null;
-  await releaseOrderReservations(orderId);
-  const [updated] = await db
+  const [claimed] = await db
     .update(orders)
     .set({ status: "cancelled", updatedAt: new Date() })
-    .where(eq(orders.id, orderId))
+    .where(and(eq(orders.id, orderId), eq(orders.status, "pending")))
     .returning();
-  return updated ?? null;
+  if (!claimed) {
+    const [existing] = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.id, orderId));
+    return existing ?? null;
+  }
+  await releaseOrderReservations(orderId);
+  return claimed;
 }
 
 export async function listOrders(opts?: {

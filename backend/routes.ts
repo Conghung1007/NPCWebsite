@@ -2237,6 +2237,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { order, pkg } = await createExamPackageOrder({
         userId: sessionUser.id,
         packageId,
+        requireBank: true,
       });
 
       const payment = await buildSepayOrderPayment({
@@ -2246,16 +2247,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         amountVnd: order.amountVnd,
       });
 
-      if (!payment.bankConfigured) {
-        return res.status(503).json({
-          message:
-            "Chưa cấu hình STK ngân hàng. Vào Cpanel → Thanh toán để thêm tài khoản nhận tiền.",
-          sepayConfigured: isSepayConfigured(),
-          orderCode: order.code,
-          payment,
-        });
-      }
-
       res.status(201).json({
         orderCode: order.code,
         payment,
@@ -2264,9 +2255,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error: any) {
       console.error("exam package checkout error:", error);
-      res.status(400).json({
-        message: error?.message || "Không tạo được đơn thanh toán",
-      });
+      const msg = error?.message || "Không tạo được đơn thanh toán";
+      const status = /STK|cấu hình/i.test(msg) ? 503 : 400;
+      res.status(status).json({ message: msg });
     }
   });
 
@@ -2320,6 +2311,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const order = await getExamPackageOrderByCode(req.params.code);
       if (!order) {
         return res.status(404).json({ message: "Không tìm thấy đơn gói đề" });
+      }
+      if (order.status !== "pending") {
+        return res
+          .status(400)
+          .json({ message: "Chỉ hủy được đơn đang chờ thanh toán" });
+      }
+      const sessionUser = (req.session as any)?.user;
+      const isStaff =
+        sessionUser?.role === "admin" || sessionUser?.role === "manager";
+      const isOwner = sessionUser?.id && sessionUser.id === order.userId;
+      if (!isOwner && !isStaff) {
+        return res.status(403).json({ message: "Không có quyền hủy đơn này" });
       }
       const updated = await cancelExamPackageOrder(order.id);
       res.json(updated);

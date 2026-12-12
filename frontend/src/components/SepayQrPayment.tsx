@@ -83,11 +83,23 @@ export function SepayQrPayment({ payment }: { payment: SepayPaymentInfo }) {
 
   return (
     <div className="w-full max-w-full overflow-hidden rounded-xl border border-emerald-100 bg-white p-4 sm:p-5 text-left space-y-4">
-      <div className="text-center">
+      <div className="text-center space-y-2">
         <p className="text-sm text-muted-foreground mb-1">Số tiền cần chuyển</p>
         <p className="text-xl sm:text-2xl font-bold text-primary break-words">
           {formatVnd(payment.amountVnd)}
         </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="mx-auto"
+          onClick={() =>
+            copy("số tiền", String(Math.floor(payment.amountVnd || 0)))
+          }
+        >
+          <Copy className="h-3.5 w-3.5 mr-1.5" />
+          Sao chép số tiền
+        </Button>
       </div>
 
       {payment.qrImageUrl ? (
