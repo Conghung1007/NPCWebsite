@@ -2108,25 +2108,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const portal =
         typeof req.query.portal === "string" ? req.query.portal : "luyenthi";
-      const settings = await getPaymentSettings(portal);
+      const { resolveReceivingBank } = await import("./sepayBank");
+      const { buildVietQrImageUrl } = await import("@shared/paymentSettings");
+      const bank = await resolveReceivingBank(portal);
       const amount =
         typeof req.query.amount === "string"
           ? Number.parseInt(req.query.amount, 10)
           : undefined;
-      const level =
-        typeof req.query.level === "string" ? req.query.level : undefined;
-      const username =
-        typeof req.query.username === "string" ? req.query.username : undefined;
-      const packageName =
-        typeof req.query.package === "string" ? req.query.package : undefined;
-
-      const display = buildPaymentDisplay(settings, {
-        amount: Number.isFinite(amount) ? amount : undefined,
-        level,
-        username,
-        packageName,
+      const amountOk = Number.isFinite(amount) ? amount : undefined;
+      const configured = !!bank;
+      const transferContent = "";
+      const qrImageUrl =
+        configured && bank
+          ? buildVietQrImageUrl({
+              bankCode: bank.bankCode,
+              accountNumber: bank.accountNumber,
+              accountName: bank.accountName,
+              amount: amountOk,
+              addInfo: transferContent || undefined,
+            })
+          : null;
+      res.json({
+        portal,
+        bankCode: bank?.bankCode ?? "",
+        bankName: bank?.bankName ?? "",
+        accountNumber: bank?.accountNumber ?? "",
+        accountName: bank?.accountName ?? "",
+        transferTemplate: "",
+        transferContent,
+        configured,
+        qrImageUrl,
+        source: bank?.source ?? null,
       });
-      res.json(display);
     } catch (error) {
       console.error("Error loading payment display:", error);
       res.status(500).json({ message: "Không tải được thông tin thanh toán" });
@@ -2138,9 +2151,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const portal =
         typeof req.query.portal === "string" ? req.query.portal : "luyenthi";
       const settings = await getPaymentSettings(portal);
+      const { clearSepayBankCache, getSepayBankStatus } = await import(
+        "./sepayBank"
+      );
+      if (req.query.refresh === "1") clearSepayBankCache();
+      const sepayBank = await getSepayBankStatus(portal);
       res.json({
         settings: settings ?? null,
         sepayConfigured: isSepayConfigured(),
+        receivingBank: sepayBank.bank,
+        sepayAccessTokenConfigured: sepayBank.accessTokenConfigured,
+        sepayAccounts: sepayBank.sepayAccounts,
+        cpanelFallback: sepayBank.cpanelFallback,
       });
     } catch (error) {
       console.error("Error loading admin payment settings:", error);
@@ -2160,7 +2182,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req.body?.transferTemplate ?? "LT {level} {username}",
       ).trim();
 
+      // Manual Cpanel STK is optional fallback when SePay bank is available
+      const { getSepayBankStatus } = await import("./sepayBank");
+      const sepayBank = await getSepayBankStatus(portal);
       if (!bankCode || !accountNumber || !accountName) {
+        if (sepayBank.bank && sepayBank.bank.source !== "cpanel") {
+          return res.json({
+            settings: (await getPaymentSettings(portal)) ?? null,
+            sepayConfigured: isSepayConfigured(),
+            receivingBank: sepayBank.bank,
+            sepayAccessTokenConfigured: sepayBank.accessTokenConfigured,
+            message: "Đang dùng STK từ SePay — không cần lưu Cpanel.",
+          });
+        }
         return res.status(400).json({
           message: "Cần mã ngân hàng, số tài khoản và tên chủ tài khoản",
         });
@@ -2173,9 +2207,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         accountName,
         transferTemplate,
       });
+      const refreshed = await getSepayBankStatus(portal);
       res.json({
         settings: row,
         sepayConfigured: isSepayConfigured(),
+        receivingBank: refreshed.bank,
+        sepayAccessTokenConfigured: refreshed.accessTokenConfigured,
       });
     } catch (error: any) {
       console.error("Error saving payment settings:", error);

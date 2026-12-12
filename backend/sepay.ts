@@ -3,12 +3,8 @@ import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { examPackageOrders, orders } from "@shared/schema";
 import { buildVietQrImageUrl } from "@shared/paymentSettings";
-import {
-  buildPaymentDisplay,
-  getPaymentSettings,
-  hasBankDisplay,
-  type PaymentDisplayPayload,
-} from "./paymentSettings";
+import type { PaymentDisplayPayload } from "./paymentSettings";
+import { resolveReceivingBank } from "./sepayBank";
 
 /** Prefix used in transfer content / SePay payment-code structure. */
 export function sepayCodePrefix(): string {
@@ -61,24 +57,36 @@ export async function buildSepayOrderPayment(opts: {
   amountVnd: number;
 }): Promise<SepayCheckoutPayment> {
   const portal = opts.portal || "luyenthi";
-  const settings = await getPaymentSettings(portal);
-  const bankConfigured = hasBankDisplay(settings);
-  const base = buildPaymentDisplay(settings, { amount: opts.amountVnd });
+  const bank = await resolveReceivingBank(portal);
+  const bankConfigured = !!bank;
+  const transferContent = opts.sepayCode;
 
   const qrImageUrl =
-    bankConfigured && settings
+    bankConfigured && bank
       ? buildVietQrImageUrl({
-          bankCode: settings.bankCode,
-          accountNumber: settings.accountNumber,
-          accountName: settings.accountName,
+          bankCode: bank.bankCode,
+          accountNumber: bank.accountNumber,
+          accountName: bank.accountName,
           amount: opts.amountVnd,
-          addInfo: opts.sepayCode,
+          addInfo: transferContent,
         })
       : null;
 
+  const base: PaymentDisplayPayload = {
+    portal,
+    bankCode: bank?.bankCode ?? "",
+    bankName: bank?.bankName ?? "",
+    accountNumber: bank?.accountNumber ?? "",
+    accountName: bank?.accountName ?? "",
+    transferTemplate: "",
+    transferContent,
+    configured: bankConfigured,
+    qrImageUrl,
+  };
+
   return {
     ...base,
-    transferContent: opts.sepayCode,
+    transferContent,
     qrImageUrl,
     sepayCode: opts.sepayCode,
     amountVnd: opts.amountVnd,

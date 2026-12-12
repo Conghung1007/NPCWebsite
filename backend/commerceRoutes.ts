@@ -608,7 +608,7 @@ export function registerCommerceRoutes(app: Express) {
           reused: !!reused,
           sepayConfigured: isSepayConfigured(),
           message:
-            "Đơn đã tạo nhưng chưa cấu hình STK ngân hàng trong Cpanel → Thanh toán.",
+            "Đơn đã tạo nhưng chưa có STK nhận tiền (SePay API Access hoặc Cpanel dự phòng).",
         });
       }
 
