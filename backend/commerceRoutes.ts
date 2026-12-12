@@ -34,12 +34,15 @@ import { randomUUID } from "crypto";
 import { isPortalId, normalizeAllowedPortals, canAccessPortal } from "@shared/portal";
 import { resolveCookieDomain } from "@shared/origins";
 import {
+  accountNumbersMatch,
   buildSepayOrderPayment,
   extractSepayPaymentCode,
   isSepayConfigured,
+  isSepayWebhookIpAllowed,
   parseSepayWebhookBody,
   verifySepayWebhookAuth,
 } from "./sepay";
+import { resolveReceivingBank } from "./sepayBank";
 import {
   fulfillExamPackageOrder,
   getExamPackageOrderBySepayCode,
@@ -632,6 +635,17 @@ export function registerCommerceRoutes(app: Express) {
   // https://trinhanacademy.com/api/webhooks/sepay
   const handleSepayIpn = async (req: any, res: any) => {
     try {
+      const clientIp = String(
+        req.ip ||
+          req.headers["x-forwarded-for"]?.toString().split(",")[0]?.trim() ||
+          req.socket?.remoteAddress ||
+          "",
+      );
+      if (!isSepayWebhookIpAllowed(clientIp)) {
+        console.warn("[sepay-webhook] blocked IP", clientIp);
+        return res.status(403).json({ success: false });
+      }
+
       if (!verifySepayWebhookAuth(req)) {
         return res.status(401).json({ success: false });
       }
@@ -649,26 +663,6 @@ export function registerCommerceRoutes(app: Express) {
         return res.status(200).json({ success: true });
       }
 
-      // Idempotency: unique (provider, external_id)
-      try {
-        await db.insert(paymentWebhookEvents).values({
-          provider: "sepay",
-          externalId: String(payload.id),
-          sepayCode: extractSepayPaymentCode(payload),
-          amountVnd:
-            typeof payload.transferAmount === "number"
-              ? Math.floor(payload.transferAmount)
-              : null,
-          raw: req.body as object,
-        });
-      } catch (err: any) {
-        const msg = String(err?.message || err || "");
-        if (err?.code === "23505" || /duplicate|unique/i.test(msg)) {
-          return res.status(200).json({ success: true });
-        }
-        throw err;
-      }
-
       if (payload.transferType && payload.transferType !== "in") {
         return res.status(200).json({ success: true });
       }
@@ -682,20 +676,56 @@ export function registerCommerceRoutes(app: Express) {
         return res.status(200).json({ success: true });
       }
 
+      // Validate destination STK matches our receiving account when present
+      if (payload.accountNumber) {
+        const bank = await resolveReceivingBank("luyenthi");
+        if (
+          bank?.accountNumber &&
+          !accountNumbersMatch(payload.accountNumber, bank.accountNumber)
+        ) {
+          console.warn(
+            "[sepay-webhook] accountNumber mismatch for",
+            sepayCode,
+          );
+          return res.status(200).json({ success: true });
+        }
+      }
+
+      // Idempotency log — on duplicate still attempt fulfill (mark paid is idempotent)
+      let duplicateEvent = false;
+      try {
+        await db.insert(paymentWebhookEvents).values({
+          provider: "sepay",
+          externalId: String(payload.id),
+          sepayCode,
+          amountVnd: amount,
+          raw: req.body as object,
+        });
+      } catch (err: any) {
+        const msg = String(err?.message || err || "");
+        if (err?.code === "23505" || /duplicate|unique/i.test(msg)) {
+          duplicateEvent = true;
+        } else {
+          throw err;
+        }
+      }
+
       const order = await getOrderBySepayCode(sepayCode);
       if (order) {
         if (order.status === "pending" && order.totalVnd <= amount) {
           await markOrderPaid(order.id);
         }
-        await db
-          .update(paymentWebhookEvents)
-          .set({ orderKind: "commerce", orderId: order.id })
-          .where(
-            and(
-              eq(paymentWebhookEvents.provider, "sepay"),
-              eq(paymentWebhookEvents.externalId, String(payload.id)),
-            ),
-          );
+        if (!duplicateEvent) {
+          await db
+            .update(paymentWebhookEvents)
+            .set({ orderKind: "commerce", orderId: order.id })
+            .where(
+              and(
+                eq(paymentWebhookEvents.provider, "sepay"),
+                eq(paymentWebhookEvents.externalId, String(payload.id)),
+              ),
+            );
+        }
         return res.status(200).json({ success: true });
       }
 
@@ -704,22 +734,25 @@ export function registerCommerceRoutes(app: Express) {
         if (examOrder.status === "pending" && examOrder.amountVnd <= amount) {
           await fulfillExamPackageOrder(examOrder.id);
         }
-        await db
-          .update(paymentWebhookEvents)
-          .set({ orderKind: "exam_package", orderId: examOrder.id })
-          .where(
-            and(
-              eq(paymentWebhookEvents.provider, "sepay"),
-              eq(paymentWebhookEvents.externalId, String(payload.id)),
-            ),
-          );
+        if (!duplicateEvent) {
+          await db
+            .update(paymentWebhookEvents)
+            .set({ orderKind: "exam_package", orderId: examOrder.id })
+            .where(
+              and(
+                eq(paymentWebhookEvents.provider, "sepay"),
+                eq(paymentWebhookEvents.externalId, String(payload.id)),
+              ),
+            );
+        }
         return res.status(200).json({ success: true });
       }
 
       return res.status(200).json({ success: true });
     } catch (error) {
       console.error("SePay IPN/webhook error:", error);
-      return res.status(200).json({ success: true });
+      // 500 so SePay retries after transient failures
+      return res.status(500).json({ success: false });
     }
   };
 

@@ -21,17 +21,66 @@ export function getSepayWebhookApiKey(): string {
   return (process.env.SEPAY_API_KEY || "").trim();
 }
 
-/** HMAC secret (preferred) or API key fallback — paste SePay webhook secret here. */
+/** Dedicated HMAC secret for bank webhooks (whsec_…). */
+export function getSepayWebhookHmacSecret(): string {
+  return (process.env.SEPAY_WEBHOOK_SECRET || "").trim();
+}
+
+/**
+ * Secret used when verifying HMAC.
+ * Prefer SEPAY_WEBHOOK_SECRET; fall back to SEPAY_API_KEY only if HMAC secret unset.
+ */
 export function getSepayWebhookSecret(): string {
-  return (
-    process.env.SEPAY_WEBHOOK_SECRET ||
-    process.env.SEPAY_API_KEY ||
-    ""
-  ).trim();
+  return getSepayWebhookHmacSecret() || getSepayWebhookApiKey();
 }
 
 export function isSepayConfigured(): boolean {
   return getSepayWebhookSecret().length > 0;
+}
+
+/** Official SePay outbound IPs (webhooks / IPN). https://developer.sepay.vn/vi/dia-chi-ip */
+export const SEPAY_OUTBOUND_IPS = [
+  "172.236.138.20",
+  "172.233.83.68",
+  "171.244.35.2",
+  "151.158.108.68",
+  "151.158.109.79",
+  "103.255.238.139",
+  "45.57.137.67",
+  "2400:8905::2000:8cff:fe98:45cd",
+  "2600:3c15::2000:8aff:fedd:874b",
+] as const;
+
+function normalizeIp(ip: string): string {
+  const raw = ip.trim().toLowerCase();
+  if (raw.startsWith("::ffff:")) return raw.slice(7);
+  return raw;
+}
+
+/**
+ * IP allowlist for webhook/IPN.
+ * Default ON in production. Set SEPAY_IP_ALLOWLIST=off to disable (local/ngrok).
+ * Or SEPAY_IP_ALLOWLIST=ip1,ip2 to extend/replace the built-in list.
+ */
+export function isSepayWebhookIpAllowed(ip: string | undefined): boolean {
+  const mode = (process.env.SEPAY_IP_ALLOWLIST || "").trim().toLowerCase();
+  if (mode === "off" || mode === "0" || mode === "false") return true;
+
+  const client = normalizeIp(ip || "");
+  if (!client) {
+    // Missing IP behind misconfigured proxy — fail closed in production
+    return process.env.NODE_ENV !== "production";
+  }
+
+  const extras =
+    mode && mode !== "on" && mode !== "1" && mode !== "true"
+      ? mode.split(/[\s,]+/).map(normalizeIp).filter(Boolean)
+      : [];
+  const allow = new Set<string>([
+    ...SEPAY_OUTBOUND_IPS.map((x) => x.toLowerCase()),
+    ...extras,
+  ]);
+  return allow.has(client);
 }
 
 export async function generateUniqueSepayCode(): Promise<string> {
@@ -117,19 +166,45 @@ function safeEqualString(a: string, b: string): boolean {
   return timingSafeEqual(ba, bb);
 }
 
+function readRawBody(req: { rawBody?: Buffer | string }): string {
+  if (typeof req.rawBody === "string") return req.rawBody;
+  if (Buffer.isBuffer(req.rawBody)) return req.rawBody.toString("utf8");
+  return "";
+}
+
+function verifyHmacSignature(
+  secret: string,
+  signature: string,
+  timestampRaw: string,
+  rawBody: string,
+): boolean {
+  const timestamp = Number(timestampRaw);
+  if (!Number.isFinite(timestamp) || !rawBody) return false;
+  // Reject replay older/newer than 5 minutes
+  if (Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
+
+  const expected =
+    "sha256=" +
+    createHmac("sha256", secret)
+      .update(`${timestamp}.${rawBody}`)
+      .digest("hex");
+  // SePay may send hex in either case
+  return (
+    safeEqualString(signature, expected) ||
+    safeEqualString(signature.toLowerCase(), expected.toLowerCase())
+  );
+}
+
 /**
  * Auth for SePay notifications:
- * - Webhook HMAC-SHA256 (recommended): X-SePay-Signature + X-SePay-Timestamp
- * - Webhook API Key: `Authorization: Apikey <key>`
- * - Cổng thanh toán IPN: `X-Secret-Key: <key>`
+ * - If SEPAY_WEBHOOK_SECRET set → HMAC-SHA256 required (no API-key bypass)
+ * - Else API Key / X-Secret-Key via SEPAY_API_KEY (gateway IPN / legacy)
  */
 export function verifySepayWebhookAuth(req: {
   headers: Record<string, unknown>;
   rawBody?: Buffer | string;
 }): boolean {
-  const secret = getSepayWebhookSecret();
-  if (!secret) return false;
-
+  const hmacSecret = getSepayWebhookHmacSecret();
   const signature = String(
     req.headers["x-sepay-signature"] || req.headers["X-SePay-Signature"] || "",
   ).trim();
@@ -137,28 +212,29 @@ export function verifySepayWebhookAuth(req: {
     req.headers["x-sepay-timestamp"] || req.headers["X-SePay-Timestamp"] || "",
   ).trim();
 
-  if (signature && timestampRaw) {
-    const timestamp = Number(timestampRaw);
-    if (!Number.isFinite(timestamp)) return false;
-    // Reject replay older/newer than 5 minutes
-    if (Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
-
-    const raw =
-      typeof req.rawBody === "string"
-        ? req.rawBody
-        : Buffer.isBuffer(req.rawBody)
-          ? req.rawBody.toString("utf8")
-          : "";
-    if (!raw) return false;
-
-    const expected =
-      "sha256=" +
-      createHmac("sha256", secret).update(`${timestamp}.${raw}`).digest("hex");
-    return safeEqualString(signature, expected);
+  if (hmacSecret) {
+    if (!signature || !timestampRaw) return false;
+    return verifyHmacSignature(
+      hmacSecret,
+      signature,
+      timestampRaw,
+      readRawBody(req),
+    );
   }
 
-  // API Key / IPN secret fallbacks
-  const apiKey = getSepayWebhookApiKey() || secret;
+  // Legacy / gateway IPN: API Key paths only (never treat missing secret as OK)
+  const apiKey = getSepayWebhookApiKey();
+  if (!apiKey) return false;
+
+  // Optional HMAC if sender still signs with API key as secret
+  if (signature && timestampRaw) {
+    if (
+      verifyHmacSignature(apiKey, signature, timestampRaw, readRawBody(req))
+    ) {
+      return true;
+    }
+  }
+
   const authHeader = String(
     req.headers.authorization || req.headers.Authorization || "",
   ).trim();
@@ -289,20 +365,41 @@ export function parseSepayWebhookBody(body: unknown): SepayWebhookPayload | null
   };
 }
 
+function isOurSepayCode(raw: string): boolean {
+  const prefix = sepayCodePrefix();
+  const code = raw.trim().toUpperCase();
+  // Must use our prefix — reject arbitrary alphanumeric invoices
+  return (
+    code.startsWith(prefix) &&
+    code.length >= prefix.length + 6 &&
+    code.length <= prefix.length + 24 &&
+    /^[A-Z0-9]+$/.test(code)
+  );
+}
+
 /** Extract payment code from webhook `code` or free-text content. */
 export function extractSepayPaymentCode(
   payload: SepayWebhookPayload,
 ): string | null {
-  if (payload.code && String(payload.code).trim()) {
-    const raw = String(payload.code).trim().toUpperCase();
-    // Invoice may be exactly our sepayCode
-    if (/^[A-Z0-9]+$/.test(raw)) return raw;
+  if (payload.code && isOurSepayCode(String(payload.code))) {
+    return String(payload.code).trim().toUpperCase();
   }
   const blob = `${payload.code || ""} ${payload.content || ""} ${payload.description || ""}`.toUpperCase();
   const prefix = sepayCodePrefix();
-  const re = new RegExp(`\\b(${prefix}[A-Z0-9]{6,16})\\b`);
+  const re = new RegExp(`\\b(${prefix}[A-Z0-9]{6,24})\\b`);
   const match = blob.match(re);
-  return match?.[1] || null;
+  return match?.[1] && isOurSepayCode(match[1]) ? match[1] : null;
+}
+
+/** Compare STK digits only (ignore spaces / leading zeros variance). */
+export function accountNumbersMatch(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const na = String(a || "").replace(/\D/g, "");
+  const nb = String(b || "").replace(/\D/g, "");
+  if (!na || !nb) return false;
+  return na === nb;
 }
 
 export function sepayTransactionKey(id: number | string): string {

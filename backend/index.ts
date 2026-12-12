@@ -29,6 +29,12 @@ app.use(
     verify: (req, _res, buf) => {
       const path = String((req as any).originalUrl || req.url || "");
       if (path.includes("/api/webhooks/sepay")) {
+        // Cap webhook payload — reject oversized bodies early
+        if (buf.length > 256 * 1024) {
+          const err: any = new Error("Webhook payload too large");
+          err.status = 413;
+          throw err;
+        }
         (req as any).rawBody = Buffer.from(buf);
       }
     },
