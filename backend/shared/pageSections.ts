@@ -67,7 +67,7 @@ export const SECTION_META: Record<
   exam_packages: {
     label: "Gói đề thi",
     description: "Danh sách gói đề bán trên cổng Luyện thi (dữ liệu Cpanel)",
-    settings: "Tiêu đề, mô tả, căn lề, hiện/ẩn quy trình quyền thi",
+    settings: "Tiêu đề, mô tả, căn lề, hiện/ẩn quy trình và quyền thi",
   },
   exam_list: {
     label: "Danh sách đề thi",

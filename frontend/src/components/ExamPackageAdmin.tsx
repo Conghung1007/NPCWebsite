@@ -32,7 +32,9 @@ import { TNJS } from "@/lib/tnjsTheme";
 import { cn } from "@/lib/utils";
 import {
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   FileText,
   Loader2,
   Package,
@@ -149,6 +151,32 @@ function toExamListEntry(
   };
 }
 
+function ExamMeta({
+  exam,
+  hint,
+}: {
+  exam: ExamListEntry;
+  hint?: string;
+}) {
+  return (
+    <div className="min-w-0 flex-1 overflow-hidden">
+      <p className="text-sm font-medium leading-snug text-gray-900 line-clamp-2 break-words">
+        {exam.title}
+      </p>
+      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        {exam.level ? (
+          <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-medium">
+            {exam.level}
+          </Badge>
+        ) : null}
+        {!exam.isActive ? <span>Ẩn</span> : null}
+        {exam.isDemo ? <span>Demo</span> : null}
+        {hint ? <span className="text-amber-600">{hint}</span> : null}
+      </p>
+    </div>
+  );
+}
+
 function ExamListItem({
   exam,
   action,
@@ -183,19 +211,7 @@ function ExamListItem({
           className={cn("h-4 w-4", variant === "add" ? "text-[#00A651]" : "text-red-500")}
         />
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium leading-snug text-gray-900">{exam.title}</p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          {exam.level ? (
-            <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-medium">
-              {exam.level}
-            </Badge>
-          ) : null}
-          {!exam.isActive ? <span>Ẩn</span> : null}
-          {exam.isDemo ? <span>Demo</span> : null}
-          {hint ? <span className="text-amber-600">{hint}</span> : null}
-        </p>
-      </div>
+      <ExamMeta exam={exam} hint={hint} />
       <span
         className={cn(
           "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border",
@@ -207,6 +223,71 @@ function ExamListItem({
         {action === "add" ? <Plus className="h-4 w-4" /> : <X className="h-4 w-4" />}
       </span>
     </button>
+  );
+}
+
+function SelectedExamListItem({
+  exam,
+  index,
+  total,
+  onMoveUp,
+  onMoveDown,
+  onRemove,
+}: {
+  exam: ExamListEntry;
+  index: number;
+  total: number;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onRemove: () => void;
+}) {
+  const canMoveUp = index > 0;
+  const canMoveDown = index < total - 1;
+
+  return (
+    <div className="flex w-full min-w-0 items-center gap-1.5 sm:gap-2 rounded-lg border bg-white px-1.5 sm:px-2 py-2">
+      <div className="flex shrink-0 flex-col gap-0.5">
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="h-8 w-8 sm:h-7 sm:w-7 text-muted-foreground hover:text-gray-900"
+          disabled={!canMoveUp}
+          onClick={onMoveUp}
+          aria-label={`Di chuyển ${exam.title} lên`}
+          title="Di chuyển lên"
+        >
+          <ChevronUp className="h-4 w-4" />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="h-8 w-8 sm:h-7 sm:w-7 text-muted-foreground hover:text-gray-900"
+          disabled={!canMoveDown}
+          onClick={onMoveDown}
+          aria-label={`Di chuyển ${exam.title} xuống`}
+          title="Di chuyển xuống"
+        >
+          <ChevronDown className="h-4 w-4" />
+        </Button>
+      </div>
+      <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-[#00A651]/10 text-xs font-bold tabular-nums text-[#00A651]">
+        {index + 1}
+      </span>
+      <ExamMeta exam={exam} />
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="h-8 w-8 shrink-0 rounded-full border border-red-200 text-red-500 hover:bg-red-50 hover:text-red-600"
+        onClick={onRemove}
+        aria-label={`Bỏ ${exam.title} khỏi gói`}
+        title="Bỏ khỏi gói"
+      >
+        <X className="h-4 w-4" />
+      </Button>
+    </div>
   );
 }
 
@@ -589,6 +670,18 @@ export function ExamPackageAdmin() {
     setSelectedExamIds((prev) => prev.filter((x) => x !== id));
   };
 
+  const moveExam = (id: string, direction: -1 | 1) => {
+    setSelectedExamIds((prev) => {
+      const from = prev.indexOf(id);
+      if (from < 0) return prev;
+      const to = from + direction;
+      if (to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      [next[from], next[to]] = [next[to], next[from]];
+      return next;
+    });
+  };
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -643,7 +736,9 @@ export function ExamPackageAdmin() {
                 ) : (
                   catalog.map((p) => (
                     <tr key={p.id} className="border-t hover:bg-muted/20">
-                      <td className="px-4 py-3 font-medium">{p.name}</td>
+                      <td className="px-4 py-3 font-medium max-w-[12rem] sm:max-w-xs truncate">
+                        {p.name}
+                      </td>
                       <td className="px-4 py-3">{p.level || "—"}</td>
                       <td className="px-4 py-3">
                         {p.linkedExamCount ?? 0}
@@ -775,10 +870,10 @@ export function ExamPackageAdmin() {
       </Card>
 
       <Dialog open={dialogOpen} onOpenChange={(open) => !open && closeDialog()}>
-        <DialogContent className="flex max-h-[92vh] w-[min(1120px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:rounded-xl">
+        <DialogContent className="flex max-h-[92vh] w-[min(1120px,calc(100vw-1rem))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:rounded-xl">
           {/* Header */}
           <div
-            className="border-b px-6 py-5 pr-12"
+            className="border-b px-4 py-4 sm:px-6 sm:py-5 pr-10 sm:pr-12"
             style={{ background: `linear-gradient(135deg, ${TNJS.green}12 0%, white 60%)` }}
           >
             <DialogHeader className="space-y-3">
@@ -830,7 +925,7 @@ export function ExamPackageAdmin() {
             </DialogHeader>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
+          <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6 space-y-8">
             {/* Step 1 — Basic info */}
             <section className="space-y-4">
               <SectionTitle
@@ -1000,7 +1095,7 @@ export function ExamPackageAdmin() {
               <SectionTitle
                 step={2}
                 title="Chọn đề thi trong gói"
-                description="Bấm vào đề bên phải để thêm · bấm đề bên trái để bỏ."
+                description="Thêm đề bên phải · dùng ↑↓ để sắp xếp · bấm X để bỏ."
               />
 
               {levelMismatchCount > 0 ? (
@@ -1054,7 +1149,9 @@ export function ExamPackageAdmin() {
                         <p className="font-semibold text-sm text-gray-900">
                           Đã chọn ({selectedExamIds.length})
                         </p>
-                        <p className="text-xs text-muted-foreground">Đề sẽ được bán trong gói</p>
+                        <p className="text-xs text-muted-foreground">
+                          Thứ tự ↑↓ = thứ tự đề trong gói
+                        </p>
                       </div>
                       {selectedExamIds.length > 0 ? (
                         <Button
@@ -1070,13 +1167,15 @@ export function ExamPackageAdmin() {
                     </div>
                     <div className="flex-1 space-y-2 overflow-y-auto bg-muted/10 p-3 min-h-[300px] max-h-[420px]">
                       {selectedExams.length > 0 ? (
-                        selectedExams.map((exam) => (
-                          <ExamListItem
+                        selectedExams.map((exam, index) => (
+                          <SelectedExamListItem
                             key={exam.id}
                             exam={exam}
-                            action="remove"
-                            variant="remove"
-                            onAction={() => removeExam(exam.id)}
+                            index={index}
+                            total={selectedExams.length}
+                            onMoveUp={() => moveExam(exam.id, -1)}
+                            onMoveDown={() => moveExam(exam.id, 1)}
+                            onRemove={() => removeExam(exam.id)}
                           />
                         ))
                       ) : (
@@ -1177,8 +1276,8 @@ export function ExamPackageAdmin() {
             </section>
           </div>
 
-          <DialogFooter className="flex-col gap-3 border-t bg-muted/30 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground text-left w-full sm:w-auto">
+          <DialogFooter className="flex-col gap-3 border-t bg-muted/30 px-4 py-4 sm:px-6 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted-foreground text-left w-full sm:w-auto break-words">
               Gói gồm{" "}
               <strong className="text-gray-900">{selectedExams.length} đề</strong>
               {orphanExamIds.length > 0 ? (

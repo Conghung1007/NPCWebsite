@@ -44,7 +44,7 @@ export function PaymentSettingsAdmin() {
 
   const { data, isLoading } = useQuery<{
     settings: PaymentSettingsRow | null;
-    payosConfigured: boolean;
+    sepayConfigured: boolean;
   }>({
     queryKey: ["/api/admin/payment-settings", "luyenthi"],
     queryFn: async () => {
@@ -97,7 +97,7 @@ export function PaymentSettingsAdmin() {
     },
   });
 
-  const payosOk = data?.payosConfigured ?? false;
+  const sepayOk = data?.sepayConfigured ?? false;
 
   return (
     <Card>
@@ -107,30 +107,34 @@ export function PaymentSettingsAdmin() {
           Thanh toán luyện thi
         </CardTitle>
         <CardDescription>
-          Quản lý chỉ nhập STK để hiển thị QR chuyển khoản. Key PayOS do kỹ thuật
-          cấu hình trên server — không lưu trên web.
+          Nhập STK nhận tiền để tạo QR. Webhook SePay trên server tự xác nhận đơn
+          khi khách chuyển khoản đúng nội dung.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-4 py-3">
           <ShieldCheck className="h-4 w-4 text-primary" />
-          <span className="text-sm font-medium">PayOS (tự xác nhận):</span>
-          {payosOk ? (
+          <span className="text-sm font-medium">SePay (tự xác nhận):</span>
+          {sepayOk ? (
             <Badge className="bg-emerald-600">Đã kết nối trên server</Badge>
           ) : (
-            <Badge variant="secondary">Chưa cấu hình — dùng CK thủ công</Badge>
+            <Badge variant="secondary">Chưa cấu hình webhook key</Badge>
           )}
-          <span className="text-xs text-muted-foreground w-full sm:w-auto">
-            Liên kết STK thật trên{" "}
+          <span className="text-xs text-muted-foreground w-full break-words leading-relaxed">
+            Tạo webhook tại{" "}
             <a
-              href="https://my.payos.vn"
+              href="https://my.sepay.vn"
               target="_blank"
               rel="noopener noreferrer"
               className="underline"
             >
-              my.payos.vn
-            </a>
-            ; dev thêm PAYOS_* vào môi trường.
+              my.sepay.vn
+            </a>{" "}
+            → URL{" "}
+            <code className="text-[11px] break-all">/api/webhooks/sepay</code>,
+            auth API Key; thêm{" "}
+            <code className="text-[11px] break-all">SEPAY_API_KEY</code> vào môi
+            trường.
           </span>
         </div>
 
@@ -202,6 +206,7 @@ export function PaymentSettingsAdmin() {
         )}
 
         <Button
+          className="w-full sm:w-auto"
           onClick={() => saveMutation.mutate()}
           disabled={saveMutation.isPending || isLoading}
         >

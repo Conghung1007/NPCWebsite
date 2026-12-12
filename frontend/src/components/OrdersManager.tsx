@@ -74,7 +74,7 @@ export function OrdersManager() {
             <Receipt className="w-5 h-5" />
             Đơn hàng lớp học
           </CardTitle>
-          <CardDescription>{total} đơn · PayOS / ghi danh</CardDescription>
+          <CardDescription>{total} đơn · SePay / ghi danh</CardDescription>
         </div>
         <Select
           value={status}
@@ -83,7 +83,7 @@ export function OrdersManager() {
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-[200px]">
+          <SelectTrigger className="w-full sm:w-[200px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -45,15 +45,19 @@ export function formatVnd(amount: number): string {
   return amount.toLocaleString("vi-VN") + "đ";
 }
 
-/** Số đề hiển thị — ưu tiên đề đã gắn; nếu chưa gắn thì dùng examCount/displayExamCount. */
+/**
+ * Số đề hiển thị — ưu tiên số đề đã gắn thực tế (kể cả 0).
+ * Không dùng examCount khai báo khi đã có linkedExamCount/displayExamCount,
+ * để gói chưa gắn đề hiện "Đang cập nhật đề" thay vì số ảo.
+ */
 export function getEffectiveExamCount(pkg: PackageCountFields): number {
-  if (typeof pkg.displayExamCount === "number" && pkg.displayExamCount > 0) {
-    return pkg.displayExamCount;
+  if (typeof pkg.linkedExamCount === "number") {
+    return Math.max(0, pkg.linkedExamCount);
   }
-  const declared = Math.max(0, Number(pkg.examCount) || 0);
-  const linked = pkg.linkedExamCount;
-  if (typeof linked === "number" && linked > 0) return linked;
-  return declared;
+  if (typeof pkg.displayExamCount === "number") {
+    return Math.max(0, pkg.displayExamCount);
+  }
+  return Math.max(0, Number(pkg.examCount) || 0);
 }
 
 export function formatExamCountShort(count: number): string {

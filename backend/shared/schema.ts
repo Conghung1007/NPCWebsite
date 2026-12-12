@@ -51,6 +51,7 @@ export const articles = pgTable("articles", {
   sortOrder: integer("sort_order").default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+// Unique (portal, slug) is a partial index created in ensureContentSlugs.ts
 
 export const uiImages = pgTable("ui_images", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -231,7 +232,7 @@ export const pageViewDaily = pgTable(
   }),
 );
 
-/** Bank display for manual transfer QR — no PayOS secrets */
+/** Bank display for VietQR / SePay transfer QR */
 export const paymentSettings = pgTable(
   "payment_settings",
   {
@@ -252,23 +253,44 @@ export const paymentSettings = pgTable(
   }),
 );
 
-/** PayOS checkout for exam packages (keys stay in env only) */
+/** Exam package checkout — SePay QR transfer auto-confirm via webhook */
 export const examPackageOrders = pgTable("exam_package_orders", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   code: text("code").notNull().unique(),
-  payosOrderCode: integer("payos_order_code").notNull().unique(),
+  /** Transfer content matched by SePay webhook `code` */
+  sepayCode: text("sepay_code").notNull().unique(),
   userId: varchar("user_id").notNull(),
   packageId: varchar("package_id").notNull(),
   amountVnd: integer("amount_vnd").notNull(),
   status: text("status").notNull().default("pending"),
-  paymentLinkId: text("payment_link_id"),
-  checkoutUrl: text("checkout_url"),
   entitlementId: varchar("entitlement_id"),
   expiresAt: timestamp("expires_at"),
   paidAt: timestamp("paid_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+/** Idempotent SePay (and future) payment webhooks */
+export const paymentWebhookEvents = pgTable(
+  "payment_webhook_events",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    provider: text("provider").notNull().default("sepay"),
+    externalId: text("external_id").notNull(),
+    sepayCode: text("sepay_code"),
+    amountVnd: integer("amount_vnd"),
+    orderKind: text("order_kind"),
+    orderId: varchar("order_id"),
+    raw: jsonb("raw"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    providerExtIdx: uniqueIndex("payment_webhook_events_provider_ext_uidx").on(
+      table.provider,
+      table.externalId,
+    ),
+  }),
+);
 
 export const questions = pgTable("questions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -708,7 +730,8 @@ export const cartItems = pgTable(
 export const orders = pgTable("orders", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   code: text("code").notNull().unique(), // human-readable e.g. NPC-...
-  payosOrderCode: integer("payos_order_code").notNull().unique(), // PayOS numeric orderCode
+  /** Transfer content matched by SePay webhook `code` */
+  sepayCode: text("sepay_code").notNull().unique(),
   fullName: text("full_name").notNull(),
   phone: text("phone").notNull(),
   email: text("email").notNull(),
@@ -717,8 +740,6 @@ export const orders = pgTable("orders", {
   totalVnd: integer("total_vnd").notNull().default(0),
   status: text("status").notNull().default("pending"), // pending | paid | failed | cancelled | expired
   portal: text("portal").notNull().default("luyenthi"),
-  paymentLinkId: text("payment_link_id"),
-  checkoutUrl: text("checkout_url"),
   paidAt: timestamp("paid_at"),
   expiresAt: timestamp("expires_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),

@@ -6,6 +6,10 @@ import { formatVnd } from "@/hooks/useCart";
 import { CheckCircle, Clock, XCircle } from "lucide-react";
 import { apiFetch } from "@/lib/queryClient";
 import { tnjsTrainingHref } from "@/lib/portal";
+import {
+  SepayQrPayment,
+  type SepayPaymentInfo,
+} from "@/components/SepayQrPayment";
 
 export default function CheckoutSuccessPage() {
   const search = useSearch();
@@ -54,7 +58,10 @@ export default function CheckoutSuccessPage() {
 
   const status = data?.status;
   const amount = isExamPackage ? data?.amountVnd : data?.totalVnd;
-  const orderItems = (data?.items || []) as Array<{ itemType?: string; title: string }>;
+  const orderItems = (data?.items || []) as Array<{
+    itemType?: string;
+    title: string;
+  }>;
   const hasExamInOrder =
     isExamPackage || orderItems.some((i) => i.itemType === "exam_package");
   const hasClassInOrder = orderItems.some(
@@ -67,78 +74,111 @@ export default function CheckoutSuccessPage() {
         ? "Quyền thi gói đề đã được mở. Bạn có thể làm đầy đủ các đề trong gói."
         : "Cảm ơn bạn đã đăng ký. Trí Nhân Academy sẽ liên hệ xác nhận lịch học.";
 
+  const payment = data?.payment as SepayPaymentInfo | null | undefined;
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-emerald-50/60 to-white">
-      <div className="max-w-lg mx-auto px-4 py-16 text-center">
+      <div className="max-w-lg mx-auto px-4 py-10 sm:py-16 text-center overflow-x-hidden">
         {isLoading && !data ? (
           <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary mx-auto" />
         ) : status === "paid" ? (
           <>
-            <CheckCircle className="w-16 h-16 text-primary mx-auto mb-4" />
-            <h1 className="font-serif text-3xl font-bold mb-2">Thanh toán thành công</h1>
-            <p className="text-muted-foreground mb-6">{paidMessage}</p>
+            <CheckCircle className="w-14 h-14 sm:w-16 sm:h-16 text-primary mx-auto mb-4" />
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
+              Thanh toán thành công
+            </h1>
+            <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
+              {paidMessage}
+            </p>
           </>
         ) : status === "pending" ? (
           <>
-            <Clock className="w-16 h-16 text-amber-500 mx-auto mb-4" />
-            <h1 className="font-serif text-3xl font-bold mb-2">Đang chờ thanh toán</h1>
-            <p className="text-muted-foreground mb-6">
-              Nếu bạn vừa thanh toán trên PayOS, kết quả sẽ cập nhật trong giây lát…
+            <Clock className="w-14 h-14 sm:w-16 sm:h-16 text-amber-500 mx-auto mb-4" />
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
+              Quét QR để thanh toán
+            </h1>
+            <p className="text-sm sm:text-base text-muted-foreground mb-6 leading-relaxed">
+              Sau khi chuyển khoản đúng nội dung, đơn sẽ tự xác nhận trong vài
+              giây.
             </p>
           </>
         ) : (
           <>
-            <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-            <h1 className="font-serif text-3xl font-bold mb-2">Đơn chưa hoàn tất</h1>
-            <p className="text-muted-foreground mb-6">
+            <XCircle className="w-14 h-14 sm:w-16 sm:h-16 text-red-500 mx-auto mb-4" />
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
+              Đơn chưa hoàn tất
+            </h1>
+            <p className="text-sm sm:text-base text-muted-foreground mb-6">
               Trạng thái: {status || "không xác định"}
             </p>
           </>
         )}
 
+        {status === "pending" && payment ? (
+          <div className="mb-6">
+            <SepayQrPayment payment={payment} />
+          </div>
+        ) : null}
+
         {data && (
-          <div className="text-left border border-emerald-100 bg-white p-5 mb-6">
+          <div className="text-left border border-emerald-100 bg-white p-4 sm:p-5 mb-6 rounded-xl overflow-hidden">
             <p className="text-sm text-muted-foreground">Mã đơn</p>
-            <p className="font-mono font-medium mb-3">{data.code}</p>
+            <p className="font-mono font-medium mb-3 break-all text-sm sm:text-base">
+              {data.code}
+            </p>
             {isExamPackage && data.packageName ? (
               <>
                 <p className="text-sm text-muted-foreground">Gói đề</p>
-                <p className="font-medium mb-3">{data.packageName}</p>
+                <p className="font-medium mb-3 break-words">{data.packageName}</p>
               </>
             ) : null}
             <p className="text-sm text-muted-foreground">Tổng</p>
-            <p className="font-bold text-primary mb-3">
+            <p className="font-bold text-primary mb-3 break-words">
               {amount != null ? formatVnd(amount) : "—"}
             </p>
             {!isExamPackage ? (
               <ul className="text-sm space-y-1">
-                {(data.items || []).map((i: { title: string }, idx: number) => (
-                  <li key={idx}>• {i.title}</li>
-                ))}
+                {(data.items || []).map(
+                  (i: { title: string }, idx: number) => (
+                    <li key={idx} className="break-words">
+                      • {i.title}
+                    </li>
+                  ),
+                )}
               </ul>
             ) : null}
           </div>
         )}
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          {hasExamInOrder ? (
+          {status === "paid" && hasExamInOrder ? (
             <>
-              <Link href="/#exam-list">
-                <Button>Vào thi ngay</Button>
+              <Link href="/#exam-list" className="w-full sm:w-auto">
+                <Button className="w-full">Vào thi ngay</Button>
               </Link>
-              <Link href="/">
-                <Button variant="outline">Trang luyện thi</Button>
+              <Link href="/" className="w-full sm:w-auto">
+                <Button variant="outline" className="w-full">
+                  Trang luyện thi
+                </Button>
               </Link>
             </>
-          ) : (
+          ) : status === "paid" ? (
             <>
-              <Link href="/classes">
-                <Button variant="outline">Xem lớp khác</Button>
+              <Link href="/classes" className="w-full sm:w-auto">
+                <Button variant="outline" className="w-full">
+                  Xem lớp khác
+                </Button>
               </Link>
-              <a href={tnjsTrainingHref()}>
-                <Button>Về trang tiếng Nhật (TNJS)</Button>
+              <a href={tnjsTrainingHref()} className="w-full sm:w-auto">
+                <Button className="w-full">Về trang tiếng Nhật (TNJS)</Button>
               </a>
             </>
+          ) : (
+            <Link href="/cart" className="w-full sm:w-auto">
+              <Button variant="outline" className="w-full">
+                Quay lại giỏ hàng
+              </Button>
+            </Link>
           )}
         </div>
       </div>

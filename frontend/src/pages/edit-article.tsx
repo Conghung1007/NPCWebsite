@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -61,6 +61,7 @@ export default function EditArticle() {
   const [, params] = useRoute("/edit-article/:id");
   const articleId = params?.id;
   const [legacyCategory, setLegacyCategory] = useState<string | null>(null);
+  const hydratedIdRef = useRef<string | null>(null);
 
   const form = useForm<EditArticleForm>({
     resolver: zodResolver(editArticleSchema),
@@ -72,11 +73,11 @@ export default function EditArticle() {
   });
 
   const category = form.watch("category");
-  const portal = useMemo(
-    () => portalFromArticleCategory(category) as PortalId,
-    [category],
-  );
-  const categoryMeta = articleCategoryMeta(category);
+  const portal = useMemo(() => {
+    if (!category || !isArticleCategory(category)) return null;
+    return portalFromArticleCategory(category) as PortalId;
+  }, [category]);
+  const categoryMeta = category ? articleCategoryMeta(category) : null;
 
   const { data: article, isLoading: articleLoading } = useQuery<Article>({
     queryKey: ["/api/articles", articleId],
@@ -86,16 +87,27 @@ export default function EditArticle() {
       return response.json();
     },
     enabled: !!articleId,
+    staleTime: 60_000,
   });
 
   useEffect(() => {
+    hydratedIdRef.current = null;
+  }, [articleId]);
+
+  useEffect(() => {
     if (!article) return;
+    // Hydrate once per article id so refetch does not wipe in-progress edits
+    if (hydratedIdRef.current === article.id) return;
+    if (hydratedIdRef.current && form.formState.isDirty) return;
+    hydratedIdRef.current = article.id;
+
     if (!isArticleCategory(article.category)) {
       setLegacyCategory(article.category);
       form.reset({
         title: article.title,
         content: article.content,
-        category: "study-abroad",
+        // Force an explicit category pick before save (invalid until chosen)
+        category: undefined as unknown as ArticleCategoryValue,
       });
       return;
     }
@@ -103,7 +115,7 @@ export default function EditArticle() {
     form.reset({
       title: article.title,
       content: article.content,
-      category: article.category,
+      category: article.category as ArticleCategoryValue,
     });
   }, [article, form]);
 
@@ -159,7 +171,7 @@ export default function EditArticle() {
     const onLeave = () => {
       const urls = extractTempImageUrlsFromHtml(form.getValues("content") || "");
       if (urls.length === 0) return;
-      void cleanupTempMediaUrls(urls, "article");
+      void cleanupTempMediaUrls(urls, "article", { keepalive: true });
     };
     window.addEventListener("pagehide", onLeave);
     return () => window.removeEventListener("pagehide", onLeave);
@@ -260,11 +272,17 @@ export default function EditArticle() {
                           setLegacyCategory(null);
                           field.onChange(v);
                         }}
-                        value={field.value}
+                        value={field.value || undefined}
                       >
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Chọn danh mục" />
+                            <SelectValue
+                              placeholder={
+                                legacyCategory
+                                  ? "Chọn danh mục mới (bắt buộc)"
+                                  : "Chọn danh mục"
+                              }
+                            />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
@@ -276,10 +294,16 @@ export default function EditArticle() {
                         </SelectContent>
                       </Select>
                       <FormDescription>
-                        Cổng: <strong>{PORTAL_META[portal].brand}</strong>
-                        {categoryMeta?.appearsOn
-                          ? ` — ${categoryMeta.appearsOn}.`
-                          : "."}
+                        {portal ? (
+                          <>
+                            Cổng: <strong>{PORTAL_META[portal].brand}</strong>
+                            {categoryMeta?.appearsOn
+                              ? ` — ${categoryMeta.appearsOn}.`
+                              : "."}
+                          </>
+                        ) : (
+                          "Chọn danh mục để xác định cổng hiển thị."
+                        )}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>

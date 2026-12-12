@@ -1,4 +1,5 @@
 import { multiR2Storage } from "./multiR2Storage";
+import { loadReferencedTempObjectKeys } from "./tempMediaRefs";
 
 /** Temp media prefixes used by exam / question bank uploads */
 export const TEMP_MEDIA_PREFIXES = [
@@ -26,6 +27,7 @@ export interface TempGcResult {
   scanned: number;
   deleted: number;
   failed: number;
+  skippedReferenced: number;
   maxAgeHours: number;
   prefixes: string[];
   errors: string[];
@@ -33,10 +35,10 @@ export interface TempGcResult {
 
 /**
  * Delete abandoned temp R2 objects older than maxAgeHours.
- * Safe for production: only touches *-temp-* / legacy temp-* prefixes.
+ * Never deletes keys still referenced in exams / questions / articles.
  */
 export async function cleanupAbandonedTempMedia(
-  maxAgeHours = Number(process.env.TEMP_MEDIA_GC_HOURS || 24),
+  maxAgeHours = Number(process.env.TEMP_MEDIA_GC_HOURS || 72),
   provider = "primary",
 ): Promise<TempGcResult> {
   const cutoff = Date.now() - maxAgeHours * 60 * 60 * 1000;
@@ -44,16 +46,41 @@ export async function cleanupAbandonedTempMedia(
     scanned: 0,
     deleted: 0,
     failed: 0,
+    skippedReferenced: 0,
     maxAgeHours,
     prefixes: [...TEMP_MEDIA_PREFIXES],
     errors: [],
   };
+
+  let referenced = new Set<string>();
+  try {
+    referenced = await loadReferencedTempObjectKeys();
+    if (referenced.size > 0) {
+      console.log(
+        `[temp-gc] protecting ${referenced.size} temp key(s) still referenced in DB`,
+      );
+    }
+  } catch (err) {
+    console.error("[temp-gc] failed to load DB temp refs — aborting run:", err);
+    result.errors.push(
+      err instanceof Error ? err.message : "failed to load referenced keys",
+    );
+    return result;
+  }
 
   for (const prefix of TEMP_MEDIA_PREFIXES) {
     const objects = await multiR2Storage.listAllObjects(provider, prefix);
     for (const obj of objects) {
       result.scanned += 1;
       if (obj.lastModified.getTime() > cutoff) continue;
+
+      if (referenced.has(obj.key)) {
+        result.skippedReferenced += 1;
+        console.warn(
+          `[temp-gc] skip referenced ${obj.key} (still in DB — promote on next save)`,
+        );
+        continue;
+      }
 
       const del = await multiR2Storage.deleteFile(provider, obj.key);
       if (del.success) {
@@ -67,7 +94,7 @@ export async function cleanupAbandonedTempMedia(
   }
 
   console.log(
-    `[temp-gc] done — scanned=${result.scanned} deleted=${result.deleted} failed=${result.failed}`,
+    `[temp-gc] done — scanned=${result.scanned} deleted=${result.deleted} skippedRef=${result.skippedReferenced} failed=${result.failed}`,
   );
   return result;
 }
@@ -95,6 +122,6 @@ export function startTempMediaGcScheduler(
   }
 
   console.log(
-    `[temp-gc] scheduler started (interval=${Math.round(intervalMs / 3600000)}h, maxAge=${process.env.TEMP_MEDIA_GC_HOURS || 24}h)`,
+    `[temp-gc] scheduler started (interval=${Math.round(intervalMs / 3600000)}h, maxAge=${process.env.TEMP_MEDIA_GC_HOURS || 72}h)`,
   );
 }

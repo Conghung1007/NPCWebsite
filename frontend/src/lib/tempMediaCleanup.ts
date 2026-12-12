@@ -86,6 +86,7 @@ function classify(url: string): CleanupBucket | null {
 export async function cleanupTempMediaUrls(
   urls: Array<string | null | undefined>,
   context: TempMediaContext = "qbank",
+  options?: { keepalive?: boolean },
 ): Promise<void> {
   const buckets: Record<CleanupBucket, string[]> = {
     questionImages: [],
@@ -116,6 +117,7 @@ export async function cleanupTempMediaUrls(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filenames }),
         credentials: "include",
+        keepalive: options?.keepalive === true,
       }).catch((e) =>
         console.warn(`Failed to cleanup ${bucket}:`, e),
       ),
@@ -133,6 +135,33 @@ export function cleanupTempMediaUrl(
 ): void {
   if (!url || !isTempMediaUrl(url)) return;
   void cleanupTempMediaUrls([url], context);
+}
+
+/**
+ * Delete permanent (or temp) media that is not referenced in DB.
+ * Safe for abandoning session uploads that were promoted immediately.
+ */
+export async function cleanupUnreferencedMediaUrls(
+  urls: Array<string | null | undefined>,
+  options?: { keepalive?: boolean },
+): Promise<void> {
+  const cleaned = [
+    ...new Set(
+      urls.filter((u): u is string => typeof u === "string" && u.length > 0),
+    ),
+  ];
+  if (cleaned.length === 0) return;
+  try {
+    await fetch("/api/media/cleanup-unreferenced", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls: cleaned }),
+      credentials: "include",
+      keepalive: options?.keepalive === true,
+    });
+  } catch (e) {
+    console.warn("Failed to cleanup unreferenced media:", e);
+  }
 }
 
 /** Collect temp URLs from TipTap/HTML content (`<img src>`). */

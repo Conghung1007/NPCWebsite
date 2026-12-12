@@ -14,7 +14,7 @@ import {
   getClassSession,
   getOrCreateCart,
   getOrderByCode,
-  getOrderByPayosCode,
+  getOrderBySepayCode,
   listClassSessions,
   listCourses,
   listEnrollmentsByClass,
@@ -24,25 +24,25 @@ import {
   removeCartItem,
   updateClassSession,
   updateCourse,
-  updateOrderPayment,
   getOrderStats,
 } from "./commerceStorage";
-import {
-  createPayosPaymentLink,
-  isPayosConfigured,
-  verifyPayosWebhook,
-} from "./payos";
 import { randomUUID } from "crypto";
 import { isPortalId, normalizeAllowedPortals, canAccessPortal } from "@shared/portal";
-import { resolveCookieDomain, resolvePublicBaseUrl } from "@shared/origins";
+import { resolveCookieDomain } from "@shared/origins";
 import {
-  buildPayosCancelUrl,
-  buildPayosReturnUrl,
-} from "./payosOrderCode";
+  buildSepayOrderPayment,
+  extractSepayPaymentCode,
+  isSepayConfigured,
+  parseSepayWebhookBody,
+  verifySepayWebhookAuth,
+} from "./sepay";
 import {
   fulfillExamPackageOrder,
-  getExamPackageOrderByPayosCode,
+  getExamPackageOrderBySepayCode,
 } from "./examPackageCheckout";
+import { and, eq } from "drizzle-orm";
+import { db } from "./db";
+import { paymentWebhookEvents } from "@shared/schema";
 
 type SessionReq = Request & {
   session: Request["session"] & {
@@ -505,7 +505,7 @@ export function registerCommerceRoutes(app: Express) {
     }
   });
 
-  // -------- Checkout + PayOS --------
+  // -------- Checkout + SePay QR --------
   app.post("/api/checkout", async (req, res) => {
     try {
       await expireStalePendingOrders();
@@ -528,57 +528,29 @@ export function registerCommerceRoutes(app: Express) {
         userId: sessionUser?.id || null,
       });
 
-      const baseUrl = resolvePublicBaseUrl({
-        host: req.get("x-forwarded-host") || req.get("host"),
-        forwardedProto: req.get("x-forwarded-proto"),
-        protocol: req.protocol,
-        portal: req.portal || order.portal,
+      const payment = await buildSepayOrderPayment({
+        portal: order.portal || "luyenthi",
+        orderCode: order.code,
+        sepayCode: order.sepayCode,
+        amountVnd: order.totalVnd,
       });
-      const returnUrl = process.env.PAYOS_RETURN_URL
-        ? buildPayosReturnUrl(process.env.PAYOS_RETURN_URL, order.code)
-        : `${baseUrl}/checkout/success?order=${encodeURIComponent(order.code)}`;
-      const cancelUrl = process.env.PAYOS_CANCEL_URL
-        ? buildPayosCancelUrl(process.env.PAYOS_CANCEL_URL, order.code)
-        : `${baseUrl}/checkout/cancel?order=${encodeURIComponent(order.code)}`;
 
-      if (!isPayosConfigured()) {
-        // Dev fallback: expose pending order without redirect when PayOS missing
+      if (!payment.bankConfigured) {
         return res.status(201).json({
           order,
           items,
-          checkoutUrl: null,
-          payosConfigured: false,
+          payment,
+          sepayConfigured: isSepayConfigured(),
           message:
-            "Đơn đã tạo nhưng PayOS chưa cấu hình. Thêm PAYOS_* vào môi trường để thanh toán online.",
+            "Đơn đã tạo nhưng chưa cấu hình STK ngân hàng trong Cpanel → Thanh toán.",
         });
       }
 
-      const payment = await createPayosPaymentLink({
-        orderCode: order.payosOrderCode,
-        amount: order.totalVnd,
-        description: `Don ${order.code}`.slice(0, 25),
-        returnUrl,
-        cancelUrl,
-        buyerName: order.fullName,
-        buyerEmail: order.email,
-        buyerPhone: order.phone,
-        items: items.map((i) => ({
-          name: i.title.slice(0, 50),
-          quantity: 1,
-          price: i.priceVnd,
-        })),
-      });
-
-      await updateOrderPayment(order.id, {
-        paymentLinkId: payment.paymentLinkId,
-        checkoutUrl: payment.checkoutUrl,
-      });
-
       res.status(201).json({
-        order: { ...order, checkoutUrl: payment.checkoutUrl, paymentLinkId: payment.paymentLinkId },
+        order,
         items,
-        checkoutUrl: payment.checkoutUrl,
-        payosConfigured: true,
+        payment,
+        sepayConfigured: isSepayConfigured(),
       });
     } catch (error: any) {
       if (error?.name === "ZodError") {
@@ -589,36 +561,109 @@ export function registerCommerceRoutes(app: Express) {
     }
   });
 
-  app.post("/api/webhooks/payos", async (req, res) => {
+  // SePay IPN / webhook — paste this URL in SePay dashboard:
+  // https://trinhanacademy.com/api/webhooks/sepay
+  const handleSepayIpn = async (req: any, res: any) => {
     try {
-      const verified = await verifyPayosWebhook(req.body);
-      if (!verified.ok || !verified.orderCode) {
-        return res.json({ success: false });
+      if (!verifySepayWebhookAuth(req)) {
+        return res.status(401).json({ success: false });
       }
 
-      const order = await getOrderByPayosCode(verified.orderCode);
+      const payload = parseSepayWebhookBody(req.body);
+      if (!payload) {
+        return res.status(400).json({ success: false });
+      }
+
+      // Gateway IPN: ignore non-paid events but ACK
+      if (
+        payload.notificationType &&
+        payload.notificationType !== "ORDER_PAID"
+      ) {
+        return res.status(200).json({ success: true });
+      }
+
+      // Idempotency: unique (provider, external_id)
+      try {
+        await db.insert(paymentWebhookEvents).values({
+          provider: "sepay",
+          externalId: String(payload.id),
+          sepayCode: extractSepayPaymentCode(payload),
+          amountVnd:
+            typeof payload.transferAmount === "number"
+              ? Math.floor(payload.transferAmount)
+              : null,
+          raw: req.body as object,
+        });
+      } catch (err: any) {
+        const msg = String(err?.message || err || "");
+        if (err?.code === "23505" || /duplicate|unique/i.test(msg)) {
+          return res.status(200).json({ success: true });
+        }
+        throw err;
+      }
+
+      if (payload.transferType && payload.transferType !== "in") {
+        return res.status(200).json({ success: true });
+      }
+
+      const sepayCode = extractSepayPaymentCode(payload);
+      const amount =
+        typeof payload.transferAmount === "number"
+          ? Math.floor(payload.transferAmount)
+          : 0;
+      if (!sepayCode || amount <= 0) {
+        return res.status(200).json({ success: true });
+      }
+
+      const order = await getOrderBySepayCode(sepayCode);
       if (order) {
-        if (order.status === "paid") {
-          return res.json({ success: true });
+        if (order.status === "pending" && order.totalVnd <= amount) {
+          await markOrderPaid(order.id);
         }
-        await markOrderPaid(order.id);
-        return res.json({ success: true });
+        await db
+          .update(paymentWebhookEvents)
+          .set({ orderKind: "commerce", orderId: order.id })
+          .where(
+            and(
+              eq(paymentWebhookEvents.provider, "sepay"),
+              eq(paymentWebhookEvents.externalId, String(payload.id)),
+            ),
+          );
+        return res.status(200).json({ success: true });
       }
 
-      const examOrder = await getExamPackageOrderByPayosCode(verified.orderCode);
+      const examOrder = await getExamPackageOrderBySepayCode(sepayCode);
       if (examOrder) {
-        if (examOrder.status === "paid") {
-          return res.json({ success: true });
+        if (examOrder.status === "pending" && examOrder.amountVnd <= amount) {
+          await fulfillExamPackageOrder(examOrder.id);
         }
-        await fulfillExamPackageOrder(examOrder.id);
-        return res.json({ success: true });
+        await db
+          .update(paymentWebhookEvents)
+          .set({ orderKind: "exam_package", orderId: examOrder.id })
+          .where(
+            and(
+              eq(paymentWebhookEvents.provider, "sepay"),
+              eq(paymentWebhookEvents.externalId, String(payload.id)),
+            ),
+          );
+        return res.status(200).json({ success: true });
       }
 
-      return res.json({ success: false });
+      return res.status(200).json({ success: true });
     } catch (error) {
-      console.error("PayOS webhook error:", error);
-      res.status(500).json({ success: false });
+      console.error("SePay IPN/webhook error:", error);
+      return res.status(200).json({ success: true });
     }
+  };
+
+  app.post("/api/webhooks/sepay", handleSepayIpn);
+  app.post("/api/webhooks/sepay/ipn", handleSepayIpn);
+  // Some SePay UIs probe the URL with GET
+  app.get("/api/webhooks/sepay", (_req, res) => {
+    res.status(200).json({ ok: true, service: "sepay-ipn" });
+  });
+  app.get("/api/webhooks/sepay/ipn", (_req, res) => {
+    res.status(200).json({ ok: true, service: "sepay-ipn" });
   });
 
   app.get("/api/orders/:code", async (req, res) => {
@@ -641,25 +686,39 @@ export function registerCommerceRoutes(app: Express) {
         (email && email === order.email) ||
         (phone && phone === order.phone);
 
+      const payment =
+        order.status === "pending"
+          ? await buildSepayOrderPayment({
+              portal: order.portal || "luyenthi",
+              orderCode: order.code,
+              sepayCode: order.sepayCode,
+              amountVnd: order.totalVnd,
+            })
+          : null;
+
+      const publicPayload = {
+        code: order.code,
+        sepayCode: order.sepayCode,
+        status: order.status,
+        totalVnd: order.totalVnd,
+        items: order.items.map((i) => ({
+          title: i.title,
+          priceVnd: i.priceVnd,
+          scheduleText: i.scheduleText,
+          itemType: i.itemType,
+        })),
+        paidAt: order.paidAt,
+        createdAt: order.createdAt,
+        expiresAt: order.expiresAt,
+        payment,
+      };
+
       if (!isAdmin && !isOwner) {
-        // Allow polling success page with only order code briefly (code is unguessable)
-        // Still hide contact PII if no match — return status-only
-        return res.json({
-          code: order.code,
-          status: order.status,
-          totalVnd: order.totalVnd,
-          items: order.items.map((i) => ({
-            title: i.title,
-            priceVnd: i.priceVnd,
-            scheduleText: i.scheduleText,
-            itemType: i.itemType,
-          })),
-          paidAt: order.paidAt,
-          createdAt: order.createdAt,
-        });
+        // Allow polling success page with only order code (code is unguessable)
+        return res.json(publicPayload);
       }
 
-      res.json(order);
+      res.json({ ...order, payment });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Lỗi tải đơn hàng" });

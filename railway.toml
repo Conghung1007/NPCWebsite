@@ -1,5 +1,4 @@
-# Production source of truth: GitHub branch `main` → Railway service `web`.
-# Do not deploy feature branches (e.g. NPCv1.0) with `railway up` — merge to main first.
+# Production source of truth: GitHub branch `NPCv1.0` → Railway service `web`.
 # Local helper: npm run deploy:prod   (guards branch + clean tree)
 
 [build]

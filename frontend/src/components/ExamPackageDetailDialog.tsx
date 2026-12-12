@@ -105,16 +105,20 @@ export function ExamPackageDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(92vh,720px)] w-[95vw] max-w-lg flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
-        <DialogHeader className="space-y-2 border-b border-neutral-100 px-5 py-4 text-left">
-          <DialogTitle className="text-lg font-bold text-neutral-900 pr-6">
+      <DialogContent className="flex max-h-[min(92vh,720px)] w-[min(95vw,36rem)] max-w-lg flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader className="space-y-2 border-b border-neutral-100 px-4 sm:px-5 py-4 text-left">
+          <DialogTitle className="text-base sm:text-lg font-bold text-neutral-900 pr-8 break-words">
             {detail?.name || "Chi tiết gói đề"}
           </DialogTitle>
           <DialogDescription className="text-sm text-neutral-600">
             {detail?.level ? `Cấp ${detail.level} · ` : null}
             {formatExamCountShort(examCount)}
-            {detail?.description ? ` — ${detail.description}` : null}
           </DialogDescription>
+          {detail?.description ? (
+            <p className="text-sm text-neutral-600 line-clamp-3 break-words">
+              {detail.description}
+            </p>
+          ) : null}
           {sale && !ownsPackage && !pending ? (
             <div className="flex flex-wrap items-baseline gap-2 pt-1">
               {sale.onSale ? (
@@ -153,7 +157,7 @@ export function ExamPackageDetailDialog({
           ) : null}
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5 py-4">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
             Đề trong gói
           </p>
@@ -190,21 +194,45 @@ export function ExamPackageDetailDialog({
                   access.kind === "open" ||
                   (access.kind === "trial" && isAuthenticated);
 
+                const accessChip = canOpen ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-bold text-white whitespace-nowrap"
+                    style={{ backgroundColor: TNJS.green }}
+                  >
+                    {access.kind === "trial" ? (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                    )}
+                    {access.label}
+                  </span>
+                ) : access.kind === "trial" ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-800 whitespace-nowrap">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Thi thử
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-xs font-semibold text-neutral-500 whitespace-nowrap">
+                    <Lock className="h-3.5 w-3.5" />
+                    Trong gói
+                  </span>
+                );
+
                 const rowInner = (
                   <>
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-sm font-bold text-neutral-600">
                       {index + 1}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-neutral-900 leading-snug">
+                      <p className="font-semibold text-neutral-900 leading-snug break-words line-clamp-2">
                         {exam.title}
                       </p>
                       {exam.description ? (
-                        <p className="mt-0.5 text-xs text-neutral-500 line-clamp-2">
+                        <p className="mt-0.5 text-xs text-neutral-500 line-clamp-2 break-words">
                           {exam.description}
                         </p>
                       ) : null}
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {exam.isDemo ? (
                           <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                             Miễn phí
@@ -220,33 +248,10 @@ export function ExamPackageDetailDialog({
                             Trong gói
                           </span>
                         ) : null}
+                        <span className="sm:hidden">{accessChip}</span>
                       </div>
                     </div>
-                    <div className="shrink-0">
-                      {canOpen ? (
-                        <span
-                          className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-bold text-white"
-                          style={{ backgroundColor: TNJS.green }}
-                        >
-                          {access.kind === "trial" ? (
-                            <Sparkles className="h-3.5 w-3.5" />
-                          ) : (
-                            <Check className="h-3.5 w-3.5" strokeWidth={3} />
-                          )}
-                          {access.label}
-                        </span>
-                      ) : access.kind === "trial" ? (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-800">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          Thi thử
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-xs font-semibold text-neutral-500">
-                          <Lock className="h-3.5 w-3.5" />
-                          Trong gói
-                        </span>
-                      )}
-                    </div>
+                    <div className="hidden sm:block shrink-0">{accessChip}</div>
                   </>
                 );
 
@@ -286,7 +291,7 @@ export function ExamPackageDetailDialog({
           )}
         </div>
 
-        <DialogFooter className="flex-col gap-2 border-t border-neutral-100 bg-neutral-50/80 px-5 py-4 sm:flex-col sm:space-x-0">
+        <DialogFooter className="flex-col gap-2 border-t border-neutral-100 bg-neutral-50/80 px-4 sm:px-5 py-4 sm:flex-col sm:space-x-0">
           {ownsPackage ? (
             <Button
               type="button"

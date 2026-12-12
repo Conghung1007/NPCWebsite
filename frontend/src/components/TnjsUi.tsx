@@ -34,9 +34,9 @@ export function TnjsPillTitle({
       <h2
         id={id}
         className={cn(
-          "inline-flex items-center gap-3 rounded-full border-2 px-5 py-2",
-          "text-sm font-bold uppercase tracking-[0.12em]",
-          "sm:px-8 sm:py-2.5 sm:text-base",
+          "inline-flex max-w-full items-center gap-2 sm:gap-3 rounded-full border-2 px-3 py-2",
+          "text-center text-[0.7rem] font-bold uppercase tracking-[0.08em] leading-snug",
+          "sm:px-8 sm:py-2.5 sm:text-base sm:tracking-[0.12em]",
           onGreen ? "border-white text-white" : "text-neutral-900",
           variant === "onDark" && "text-white",
         )}
@@ -47,7 +47,7 @@ export function TnjsPillTitle({
           style={onGreen ? undefined : { backgroundColor: TNJS.green }}
           aria-hidden
         />
-        {children}
+        <span className="min-w-0 break-words">{children}</span>
         <span
           className={cn("h-2 w-2 shrink-0 rounded-full", onGreen && "bg-white")}
           style={onGreen ? undefined : { backgroundColor: TNJS.green }}

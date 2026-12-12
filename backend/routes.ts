@@ -48,6 +48,12 @@ import { multiR2Storage, type MediaUploadConfig, type FileInfo } from "./multiR2
 import { r2Manager, EXTERNAL_R2_CONFIGS } from "./r2Config";
 import { cleanupAbandonedTempMedia, startTempMediaGcScheduler } from "./tempMediaGc";
 import {
+  apiMediaUrlToObjectKey,
+  isSafeUnreferencedCleanupKey,
+  loadReferencedMediaObjectKeys,
+  loadReferencedTempObjectKeys,
+} from "./tempMediaRefs";
+import {
   checkRateLimit,
   generateOTPCode,
   getExpirationTime,
@@ -87,6 +93,10 @@ import { portalMiddleware } from "./portalMiddleware";
 import { ensureContentSlugs } from "./ensureContentSlugs";
 import { portalFromArticleCategory, normalizeAllowedPortals, normalizePortalAlias, canAccessPortal, sanitizePortalsInput } from "@shared/portal";
 import { isArticleCategory } from "@shared/articleCategories";
+import {
+  sanitizeArticleHtml,
+  sanitizeEmbedVideoUrl,
+} from "@shared/sanitizeHtml";
 import { rateLimit } from "./rateLimit";
 import {
   parseStoredAvatarRef,
@@ -129,22 +139,21 @@ import {
 import {
   cancelExamPackageOrder,
   createExamPackageOrder,
-  fulfillExamPackageOrder,
   getExamPackageOrderByCode,
-  getExamPackageOrderByPayosCode,
   getExamPackageOrderWithPackage,
-  updateExamPackageOrderPayment,
 } from "./examPackageCheckout";
 import {
   buildQuestionImportTemplate,
   isXlsxBuffer,
   parseQuestionsFromExcel,
 } from "./questionExcelImport";
-import { createPayosPaymentLink, isPayosConfigured } from "./payos";
+import {
+  buildSepayOrderPayment,
+  isSepayConfigured,
+} from "./sepay";
+import { ensureSepaySchema } from "./ensureSepay";
 import { db } from "./db";
 import { sql } from "drizzle-orm";
-import { resolvePublicBaseUrl } from "@shared/origins";
-import { buildPayosCancelUrl, buildPayosReturnUrl } from "./payosOrderCode";
 
 // Configure multer for file uploads
 const upload = multer({ 
@@ -485,6 +494,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     await ensureContentSlugs();
   } catch (err) {
     console.error("ensureContentSlugs failed:", err);
+  }
+  try {
+    await ensureSepaySchema();
+  } catch (err) {
+    console.error("ensureSepaySchema failed:", err);
   }
 
   const { handleSitemap, handleRobots } = await import("./sitemap");
@@ -2086,7 +2100,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/payment-status", (_req, res) => {
     res.json({
-      payosConfigured: isPayosConfigured(),
+      sepayConfigured: isSepayConfigured(),
     });
   });
 
@@ -2126,7 +2140,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const settings = await getPaymentSettings(portal);
       res.json({
         settings: settings ?? null,
-        payosConfigured: isPayosConfigured(),
+        sepayConfigured: isSepayConfigured(),
       });
     } catch (error) {
       console.error("Error loading admin payment settings:", error);
@@ -2161,7 +2175,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       res.json({
         settings: row,
-        payosConfigured: isPayosConfigured(),
+        sepayConfigured: isSepayConfigured(),
       });
     } catch (error: any) {
       console.error("Error saving payment settings:", error);
@@ -2183,64 +2197,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Thiếu packageId" });
       }
 
-      if (!isPayosConfigured()) {
-        return res.status(503).json({
-          message:
-            "Thanh toán tự động chưa bật. Dùng chuyển khoản thủ công hoặc liên hệ quản trị.",
-          payosConfigured: false,
-        });
-      }
-
       const { order, pkg } = await createExamPackageOrder({
         userId: sessionUser.id,
         packageId,
       });
 
-      const baseUrl = resolvePublicBaseUrl({
-        host: req.get("x-forwarded-host") || req.get("host"),
-        forwardedProto: req.get("x-forwarded-proto"),
-        protocol: req.protocol,
-        portal: req.portal || "luyenthi",
-      });
-      const returnUrl = process.env.PAYOS_RETURN_URL
-        ? buildPayosReturnUrl(
-            process.env.PAYOS_RETURN_URL,
-            order.code,
-            "exam-package",
-          )
-        : `${baseUrl}/checkout/success?order=${encodeURIComponent(order.code)}&type=exam-package`;
-      const cancelUrl = process.env.PAYOS_CANCEL_URL
-        ? buildPayosCancelUrl(
-            process.env.PAYOS_CANCEL_URL,
-            order.code,
-            "exam-package",
-          )
-        : `${baseUrl}/checkout/cancel?order=${encodeURIComponent(order.code)}&type=exam-package`;
-
-      const payment = await createPayosPaymentLink({
-        orderCode: order.payosOrderCode,
-        amount: order.amountVnd,
-        description: `Goi ${pkg.level || pkg.name}`.slice(0, 25),
-        returnUrl,
-        cancelUrl,
-        buyerName: sessionUser.fullName || sessionUser.username,
-        buyerEmail: sessionUser.email || undefined,
+      const payment = await buildSepayOrderPayment({
+        portal: "luyenthi",
+        orderCode: order.code,
+        sepayCode: order.sepayCode,
+        amountVnd: order.amountVnd,
       });
 
-      await updateExamPackageOrderPayment(order.id, {
-        paymentLinkId: payment.paymentLinkId,
-        checkoutUrl: payment.checkoutUrl,
-      });
+      if (!payment.bankConfigured) {
+        return res.status(503).json({
+          message:
+            "Chưa cấu hình STK ngân hàng. Vào Cpanel → Thanh toán để thêm tài khoản nhận tiền.",
+          sepayConfigured: isSepayConfigured(),
+          orderCode: order.code,
+          payment,
+        });
+      }
 
       res.status(201).json({
         orderCode: order.code,
-        checkoutUrl: payment.checkoutUrl,
-        payosConfigured: true,
+        payment,
+        sepayConfigured: isSepayConfigured(),
+        packageName: pkg.name,
       });
     } catch (error: any) {
       console.error("exam package checkout error:", error);
       res.status(400).json({
-        message: error?.message || "Không tạo được link thanh toán",
+        message: error?.message || "Không tạo được đơn thanh toán",
       });
     }
   });
@@ -2256,13 +2244,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         sessionUser?.role === "admin" || sessionUser?.role === "manager";
       const isOwner = sessionUser?.id === data.order.userId;
 
+      const payment =
+        data.order.status === "pending"
+          ? await buildSepayOrderPayment({
+              portal: "luyenthi",
+              orderCode: data.order.code,
+              sepayCode: data.order.sepayCode,
+              amountVnd: data.order.amountVnd,
+            })
+          : null;
+
       const payload = {
         code: data.order.code,
+        sepayCode: data.order.sepayCode,
         status: data.order.status,
         amountVnd: data.order.amountVnd,
         packageName: data.package?.name ?? null,
         packageLevel: data.package?.level ?? null,
         paidAt: data.order.paidAt,
+        expiresAt: data.order.expiresAt,
+        payment,
       };
 
       if (isOwner || isStaff) {
@@ -2340,8 +2341,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
               p.examCount,
               linkedExamCount,
             ),
-            examCount:
-              linkedExamCount > 0 ? linkedExamCount : Math.max(0, p.examCount || 0),
           };
         }),
       );
@@ -3918,12 +3917,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const promotedContent = await promoteArticleContentImages(
-        typeof content === "string" ? content : "",
+        sanitizeArticleHtml(typeof content === "string" ? content : ""),
       );
       const imageUrl = firstArticleImageUrl(promotedContent);
 
       const article = await storage.createArticle({
-        title,
+        title: String(title).trim(),
         content: promotedContent,
         category,
         imageUrl,
@@ -4009,11 +4008,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!Array.isArray(filenames)) {
         return res.status(400).json({ message: "filenames must be an array" });
       }
+      const referenced = await loadReferencedTempObjectKeys();
       const results = [];
       for (const filename of filenames) {
-        const objectKey = `article-temp-images/${filename}`;
+        const safeName = String(filename || "").split(/[/\\]/).pop() || "";
+        if (!safeName || safeName.includes("..")) {
+          results.push({ filename, success: false, error: "invalid_filename" });
+          continue;
+        }
+        const objectKey = `article-temp-images/${safeName}`;
+        if (referenced.has(objectKey)) {
+          results.push({
+            filename: safeName,
+            success: false,
+            error: "still_referenced",
+          });
+          continue;
+        }
         const result = await multiR2Storage.deleteFile("primary", objectKey);
-        results.push({ filename, success: result.success, error: result.error });
+        results.push({
+          filename: safeName,
+          success: result.success,
+          error: result.error,
+        });
       }
       res.json({ results });
     } catch (error) {
@@ -4118,7 +4135,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           message: "Không tìm thấy thông tin" 
         });
       }
-      res.json(article);
+      res.json({
+        ...article,
+        content: sanitizeArticleHtml(article.content || ""),
+        videoUrl: sanitizeEmbedVideoUrl(article.videoUrl),
+      });
     } catch (error) {
       res.status(500).json({ 
         success: false, 
@@ -4146,7 +4167,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const article = await storage.getArticleBySlug(portal, slug);
       if (article) {
-        return res.json({ type: "article", article });
+        return res.json({
+          type: "article",
+          article: {
+            ...article,
+            content: sanitizeArticleHtml(article.content || ""),
+            videoUrl: sanitizeEmbedVideoUrl(article.videoUrl),
+          },
+        });
       }
 
       return res.status(404).json({ message: "Không tìm thấy" });
@@ -4186,32 +4214,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const promotedContent = await promoteArticleContentImages(
-        typeof content === "string" ? content : "",
+        sanitizeArticleHtml(typeof content === "string" ? content : ""),
       );
       const imageUrl = firstArticleImageUrl(promotedContent);
 
       const updatedArticle = await storage.updateArticle(id, {
-        title,
+        title: String(title).trim(),
         content: promotedContent,
         category,
         imageUrl,
         portal,
       });
 
-      // Delete removed permanents only after DB success (best-effort)
+      // Delete removed permanents only after DB success, and only if unused elsewhere
       const oldPermanent = extractContentImageUrls(existing.content || "");
       if (existing.imageUrl) oldPermanent.push(existing.imageUrl);
       const oldNames = permanentFilenamesFromUrls(oldPermanent);
       const newNames = permanentFilenamesFromUrls(
         extractContentImageUrls(promotedContent),
       );
+      const stillReferenced = await loadReferencedMediaObjectKeys();
       for (const filename of Array.from(oldNames)) {
-        if (!newNames.has(filename)) {
-          await multiR2Storage.deleteFile(
-            "primary",
-            `article-images/${filename}`,
-          );
-        }
+        if (newNames.has(filename)) continue;
+        const key = `article-images/${filename}`;
+        if (stillReferenced.has(key)) continue;
+        await multiR2Storage.deleteFile("primary", key);
       }
 
       res.json({ article: updatedArticle });
@@ -4227,130 +4254,156 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.delete("/api/articles/:id", requireAdminOrManager, async (req, res) => {
     try {
       const { id } = req.params;
-      
-      // Get article first to extract images before deleting
+
       const article = await storage.getArticle(id);
       if (!article) {
         return res.status(404).json({ success: false, message: "Không tìm thấy thông tin để xóa" });
       }
 
-      // Extract all image URLs from content and thumbnail
-      const imageUrls: string[] = [];
-      
-      // Add thumbnail if exists
-      if (article.imageUrl) {
-        imageUrls.push(article.imageUrl);
-      }
-      
-      // Extract all images from content (HTML TipTap + legacy markdown)
-      const htmlImgMatches = article.content.matchAll(/<img[^>]+src=["']([^"']+)["']/gi);
-      for (const match of htmlImgMatches) {
-        if (match[1]) imageUrls.push(match[1]);
-      }
-      const imageMatches = article.content.match(/!\[([^\]]*)\]\(([^)]+)\)/g);
-      if (imageMatches) {
-        imageMatches.forEach(match => {
-          const urlMatch = match.match(/!\[([^\]]*)\]\(([^)]+)\)/);
-          if (urlMatch && urlMatch[2]) {
-            imageUrls.push(urlMatch[2]);
-          }
-        });
+      const allowed = sessionAllowedPortals((req as any).user);
+      if (!canAccessPortal(allowed, article.portal)) {
+        return denyPortalAccess(res);
       }
 
-      // Delete images from storage (R2 article-images + legacy /objects/)
+      const imageUrls: string[] = [];
+      if (article.imageUrl) imageUrls.push(article.imageUrl);
+      imageUrls.push(...extractContentImageUrls(article.content || ""));
+
+      // DB first so a failed R2 cleanup cannot leave an orphaned public row
+      const deleted = await storage.deleteArticle(id);
+      if (!deleted) {
+        return res.status(404).json({ success: false, message: "Không tìm thấy thông tin" });
+      }
+
+      const stillReferenced = await loadReferencedMediaObjectKeys();
       const objectStorageService = new ObjectStorageService();
-      const uniqueUrls = Array.from(new Set(imageUrls));
-      for (const imageUrl of uniqueUrls) {
+      for (const imageUrl of Array.from(new Set(imageUrls))) {
         try {
-          if (imageUrl.includes("/api/article-images/") || imageUrl.includes("/api/article-temp-images/")) {
-            const filename = imageUrl.split("/").pop();
-            if (filename) {
-              const folder = imageUrl.includes("article-temp")
-                ? "article-temp-images"
-                : "article-images";
-              await multiR2Storage.deleteFile("primary", `${folder}/${filename}`);
-              console.log(`Deleted R2 article image: ${filename}`);
+          if (
+            imageUrl.includes("/api/article-images/") ||
+            imageUrl.includes("/api/article-temp-images/")
+          ) {
+            const filename = articleImageFilename(imageUrl);
+            if (!filename) continue;
+            const folder = imageUrl.includes("article-temp")
+              ? "article-temp-images"
+              : "article-images";
+            const key = `${folder}/${filename}`;
+            if (folder === "article-images" && stillReferenced.has(key)) {
+              continue;
             }
+            await multiR2Storage.deleteFile("primary", key);
           } else if (imageUrl.startsWith("/objects/")) {
             const objectFile = await objectStorageService.getObjectEntityFile(imageUrl);
             await objectFile.delete();
-            console.log(`Deleted legacy image: ${imageUrl}`);
           }
         } catch (error) {
           console.error(`Failed to delete image ${imageUrl}:`, error);
         }
       }
 
-      // Delete the article
-      const deleted = await storage.deleteArticle(id);
-      
-      if (deleted) {
-        res.json({ success: true, message: "Đã xóa thông tin và hình ảnh thành công" });
-      } else {
-        res.status(404).json({ success: false, message: "Không tìm thấy thông tin" });
-      }
+      res.json({ success: true, message: "Đã xóa thông tin và hình ảnh thành công" });
     } catch (error) {
       console.error("Error deleting article:", error);
       res.status(500).json({ success: false, message: "Có lỗi xảy ra khi xóa thông tin" });
     }
   });
 
-  // Move article order
-  app.patch("/api/articles/:id/move", async (req, res) => {
+  // Move article order (portal-scoped in storage)
+  app.patch("/api/articles/:id/move", requireAdminOrManager, async (req, res) => {
     try {
       const { id } = req.params;
       const { direction } = req.body;
-      
-      if (!direction || !['up', 'down'].includes(direction)) {
-        return res.status(400).json({ 
-          success: false, 
-          message: "Direction must be 'up' or 'down'" 
+
+      if (!direction || !["up", "down"].includes(direction)) {
+        return res.status(400).json({
+          success: false,
+          message: "Direction must be 'up' or 'down'",
         });
+      }
+
+      const existing = await storage.getArticle(id);
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          message: "Không tìm thấy thông tin hoặc không thể di chuyển",
+        });
+      }
+
+      const allowed = sessionAllowedPortals((req as any).user);
+      if (!canAccessPortal(allowed, existing.portal)) {
+        return denyPortalAccess(res);
       }
 
       const success = await storage.moveArticleOrder(id, direction);
-      
+
       if (!success) {
-        return res.status(404).json({ 
-          success: false, 
-          message: "Không tìm thấy thông tin hoặc không thể di chuyển" 
+        return res.status(404).json({
+          success: false,
+          message: "Không tìm thấy thông tin hoặc không thể di chuyển",
         });
       }
 
-      res.json({ 
-        success: true, 
-        message: "Đã cập nhật thứ tự thông tin" 
+      res.json({
+        success: true,
+        message: "Đã cập nhật thứ tự thông tin",
       });
     } catch (error) {
       console.error("Error moving article:", error);
-      res.status(500).json({ 
-        success: false, 
-        message: "Không thể thay đổi thứ tự thông tin" 
+      res.status(500).json({
+        success: false,
+        message: "Không thể thay đổi thứ tự thông tin",
       });
     }
   });
 
-  // Reset article order - assign sortOrder based on creation date
+  // Reset article order within one portal (or all if portal omitted + admin)
   app.post("/api/articles/reset-order", requireAdminOrManager, async (req, res) => {
     try {
-      const allArticles = await storage.getAllArticles();
-      
-      // Sort by creation date (oldest first) and assign sortOrder
-      const sortedByDate = allArticles.sort((a, b) => 
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      );
-      
-      // Update each article with new sortOrder
-      for (let i = 0; i < sortedByDate.length; i++) {
-        await storage.updateArticle(sortedByDate[i].id, {
-          title: sortedByDate[i].title,
-          content: sortedByDate[i].content,
-          category: sortedByDate[i].category,
-          imageUrl: sortedByDate[i].imageUrl,
-          sortOrder: i
-        });
+      const allowed = sessionAllowedPortals((req as any).user);
+      const portalRaw =
+        typeof req.body?.portal === "string"
+          ? normalizePortalAlias(req.body.portal)
+          : typeof req.query.portal === "string"
+            ? normalizePortalAlias(req.query.portal)
+            : null;
+      const portal = portalRaw || null;
+
+      if (portal && !canAccessPortal(allowed, portal)) {
+        return denyPortalAccess(res);
       }
-      
+
+      const allArticles = portal
+        ? await storage.getAllArticles(portal)
+        : await storage.getAllArticles();
+
+      // Group by portal so orders never cross portals
+      const byPortal = new Map<string, typeof allArticles>();
+      for (const row of allArticles) {
+        const p = row.portal || "group";
+        if (!canAccessPortal(allowed, p)) continue;
+        const list = byPortal.get(p) || [];
+        list.push(row);
+        byPortal.set(p, list);
+      }
+
+      for (const [, rows] of byPortal) {
+        const sortedByDate = [...rows].sort(
+          (a, b) =>
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        );
+        for (let i = 0; i < sortedByDate.length; i++) {
+          await storage.updateArticle(sortedByDate[i].id, {
+            title: sortedByDate[i].title,
+            content: sortedByDate[i].content,
+            category: sortedByDate[i].category,
+            imageUrl: sortedByDate[i].imageUrl,
+            portal: sortedByDate[i].portal,
+            sortOrder: i,
+          });
+        }
+      }
+
       res.json({ 
         success: true, 
         message: `Đã cập nhật thứ tự cho ${sortedByDate.length} bài viết`,
@@ -5001,6 +5054,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const handleFileDownload = async (folder: string, filename: string, res: any, contentType: string = 'application/octet-stream', cacheMaxAge: number = 3600) => {
     try {
       const objectKey = `${folder}/${filename}`;
+      const head = await multiR2Storage.headObject("primary", objectKey);
+      if (head.error === "transient") {
+        return res.status(503).json({ error: "Storage temporarily unavailable" });
+      }
+      if (!head.exists) {
+        return res.status(404).json({ error: "File not found" });
+      }
       const downloadUrl = await r2Manager.generateDownloadUrl("primary", objectKey);
       
       if (downloadUrl) {
@@ -5155,12 +5215,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(500).json({ message: uploadResult.error || "Failed to upload image" });
         }
 
-        const imageUrl = `/api/${folder}/${fileName}`;
+        const tempUrl = `/api/${folder}/${fileName}`;
+        let imageUrl = tempUrl;
+        try {
+          imageUrl = await verifyAndPromoteUploadedTempUrl(tempUrl, "descriptionImage");
+        } catch (verifyErr) {
+          await multiR2Storage.deleteFile("primary", `${folder}/${fileName}`);
+          return res.status(500).json({
+            message:
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : "Upload verification failed",
+          });
+        }
         res.json({ 
           imageUrl,
           url: imageUrl,
           originalFileName: file.originalname || 'image file',
-          context
+          context,
+          promoted: imageUrl !== tempUrl,
         });
       } catch (error) {
         console.error("Error uploading description image:", error);
@@ -5286,11 +5359,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(500).json({ message: uploadResult.error || "Failed to upload audio" });
         }
 
-        const audioUrl = `/api/${folder}/${fileName}`;
+        const tempUrl = `/api/${folder}/${fileName}`;
+        let audioUrl = tempUrl;
+        try {
+          audioUrl = await verifyAndPromoteUploadedTempUrl(tempUrl, "descriptionAudio");
+        } catch (verifyErr) {
+          await multiR2Storage.deleteFile("primary", `${folder}/${fileName}`);
+          return res.status(500).json({
+            message:
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : "Upload verification failed",
+          });
+        }
         res.json({ 
           audioUrl,
           originalFileName: file.originalname || 'audio file',
-          context
+          context,
+          promoted: audioUrl !== tempUrl,
         });
       } catch (error) {
         console.error("Error uploading description audio:", error);
@@ -5682,6 +5768,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const fileBuffer = Buffer.concat(sortedChunks);
       console.log(`Assembled ${fileBuffer.length} bytes from ${upload.totalChunks} chunks for upload ${uploadId}`);
 
+      const maxBytes = 50 * 1024 * 1024;
+      if (fileBuffer.length > maxBytes) {
+        chunkedUploads.delete(uploadId);
+        return res.status(400).json({
+          message: `File size cannot exceed 50MB (got ${fileBuffer.length} bytes)`,
+        });
+      }
+
       // Determine folder
       const folderMap: Record<string, string> = {
         'questionAudio': 'temp-audio',
@@ -5717,7 +5811,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const fileExtension = extensionMap[baseContentType] || 'mp3';
       const fileName = `${timestamp}-${randomStr}.${fileExtension}`;
 
-      // Upload to R2
+      // Upload to R2 temp folder first (keep in-memory entry until promote finishes
+      // so concurrent abort still finds the uploadId if it races before R2 write)
       const uploadResult = await multiR2Storage.uploadFile(
         fileBuffer,
         fileName,
@@ -5726,27 +5821,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
           provider: "primary",
           folder: folder,
           allowedTypes: ["audio/*"],
-          maxSizeBytes: 50 * 1024 * 1024
+          maxSizeBytes: maxBytes,
         }
       );
 
-      // Clean up
-      chunkedUploads.delete(uploadId);
-
       if (!uploadResult.success) {
+        chunkedUploads.delete(uploadId);
         console.error("Chunked upload to R2 failed:", uploadResult.error);
         return res.status(500).json({ error: uploadResult.error || "Upload failed" });
       }
 
-      const audioUrl = `/api/${folder}/${fileName}`;
-      console.log(`Chunked upload complete: ${audioUrl}`);
+      const tempUrl = `/api/${folder}/${fileName}`;
+      const promoteKind =
+        upload.target === "sectionAudio" || upload.target === "descriptionAudio"
+          ? (upload.target as "sectionAudio" | "descriptionAudio")
+          : "questionAudio";
+
+      let audioUrl = tempUrl;
+      try {
+        audioUrl = await verifyAndPromoteUploadedTempUrl(tempUrl, promoteKind);
+      } catch (verifyErr) {
+        chunkedUploads.delete(uploadId);
+        console.error("Chunked upload verify/promote failed:", verifyErr);
+        // Best-effort delete orphan temp (and permanent if promote left a dangling key)
+        await multiR2Storage.deleteFile("primary", `${folder}/${fileName}`);
+        const mapped = mapTempMediaToPermanent(tempUrl);
+        if (mapped) {
+          await multiR2Storage.deleteFile("primary", mapped.finalKey);
+        }
+        return res.status(500).json({
+          error:
+            verifyErr instanceof Error
+              ? verifyErr.message
+              : "Upload verification failed",
+        });
+      }
+
+      chunkedUploads.delete(uploadId);
+      console.log(`Chunked upload complete: ${tempUrl} → ${audioUrl}`);
 
       res.json({
         success: true,
         audioUrl,
-        folder,
+        folder: audioUrl.split("/")[2] || folder,
         context: upload.context,
-        target: upload.target
+        target: upload.target,
+        promoted: audioUrl !== tempUrl,
       });
     } catch (error) {
       console.error("Chunked upload complete error:", error);
@@ -5959,23 +6079,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   // Audio download endpoint
   app.get("/api/audio/:filename", async (req, res) => {
-    try {
-      const { filename } = req.params;
-      const objectKey = `audio/${filename}`;
-      
-      const downloadUrl = await r2Manager.generateDownloadUrl("primary", objectKey);
-      
-      if (!downloadUrl) {
-        return res.status(404).json({ message: "Audio file not found" });
-      }
-
-      // Redirect to R2 presigned URL to avoid proxy body size limits
-      console.log(`Redirecting to R2 presigned URL for: ${objectKey}`);
-      return res.redirect(downloadUrl);
-    } catch (error) {
-      console.error("Error serving audio file:", error);
-      res.status(500).json({ message: "Failed to serve audio file" });
-    }
+    await handleFileDownload("audio", req.params.filename, res, "audio/mpeg", 31536000);
   });
 
   // Temporary question images download endpoint
@@ -6155,44 +6259,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Permanent description audio download endpoint
   app.get("/api/description-audio/:filename", async (req, res) => {
-    try {
-      const { filename } = req.params;
-      const objectKey = `description-audio/${filename}`;
-      
-      const downloadUrl = await r2Manager.generateDownloadUrl("primary", objectKey);
-      
-      if (!downloadUrl) {
-        return res.status(404).json({ message: "Description audio file not found" });
-      }
-
-      // Redirect to R2 presigned URL to avoid proxy body size limits
-      console.log(`Redirecting to R2 presigned URL for: ${objectKey}`);
-      return res.redirect(downloadUrl);
-    } catch (error) {
-      console.error("Error serving description audio file:", error);
-      res.status(500).json({ message: "Failed to serve description audio file" });
-    }
+    await handleFileDownload("description-audio", req.params.filename, res, "audio/mpeg", 31536000);
   });
 
   // Temporary audio download endpoint
   app.get("/api/temp-audio/:filename", async (req, res) => {
-    try {
-      const { filename } = req.params;
-      const objectKey = `temp-audio/${filename}`;
-      
-      const downloadUrl = await r2Manager.generateDownloadUrl("primary", objectKey);
-      
-      if (!downloadUrl) {
-        return res.status(404).json({ message: "Temporary audio file not found" });
-      }
-
-      // Redirect to R2 presigned URL to avoid proxy body size limits
-      console.log(`Redirecting to R2 presigned URL for: ${objectKey}`);
-      return res.redirect(downloadUrl);
-    } catch (error) {
-      console.error("Error serving temporary audio file:", error);
-      res.status(500).json({ message: "Failed to serve temporary audio file" });
-    }
+    await handleFileDownload("temp-audio", req.params.filename, res, "audio/mpeg", 300);
   });
 
   // Cleanup temporary audio files endpoint
@@ -6351,12 +6423,49 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const isTempMediaUrl = (url: string | null | undefined, markers: string[]) =>
     Boolean(url && markers.some((m) => url.includes(m)));
 
-  /** Promote a temp URL or throw — never silently drop media on save. */
+  /** Map /api/(qbank-|exam-)?temp-X/file → permanent key + public URL. */
+  function mapTempMediaToPermanent(tempUrl: string): {
+    tempKey: string;
+    finalKey: string;
+    finalUrl: string;
+  } | null {
+    const match = tempUrl.match(/\/api\/((?:qbank-|exam-)?)temp-([^/]+)\/([^/?#]+)/);
+    if (!match) return null;
+    const [, ctx, kind, file] = match;
+    return {
+      tempKey: `${ctx}temp-${kind}/${file}`,
+      finalKey: `${ctx}${kind}/${file}`,
+      finalUrl: `/api/${ctx}${kind}/${file}`,
+    };
+  }
+
+  /** If temp is gone but permanent copy already exists, reuse it. */
+  async function resolveAlreadyPromotedTempUrl(
+    tempUrl: string,
+  ): Promise<string | null> {
+    const mapped = mapTempMediaToPermanent(tempUrl);
+    if (!mapped) return null;
+    const head = await multiR2Storage.headObject("primary", mapped.finalKey);
+    if (head.error === "transient") {
+      throw new MediaPromoteError(
+        `Không kiểm tra được storage cho media. Vui lòng thử lại.`,
+      );
+    }
+    return head.exists ? mapped.finalUrl : null;
+  }
+
+  type PromoteMissingBehavior = "throw" | "clear";
+
+  /** Promote a temp URL or throw — never silently drop media on save (unless onMissing=clear). */
   async function promoteTempOrThrow(
     url: string,
     markers: string[],
     mover: (u: string) => Promise<string | null>,
     label: string,
+    options?: {
+      onMissing?: PromoteMissingBehavior;
+      warnings?: string[];
+    },
   ): Promise<string> {
     if (!isTempMediaUrl(url, markers)) return url;
     let result: string | null = null;
@@ -6368,12 +6477,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
         `Không thể lưu ${label}. Vui lòng tải lại file rồi thử lại.`,
       );
     }
-    if (!result) {
-      throw new MediaPromoteError(
-        `Không thể lưu ${label}. File tạm có thể đã hết hạn — vui lòng tải lại rồi thử lại.`,
-      );
+    if (result) return result;
+
+    const already = await resolveAlreadyPromotedTempUrl(url);
+    if (already) return already;
+
+    // Soft-clear only when the temp object is confirmed missing — not on transient R2 errors
+    const tempKey = apiMediaUrlToObjectKey(url);
+    if (tempKey) {
+      const tempHead = await multiR2Storage.headObject("primary", tempKey);
+      if (tempHead.error === "transient") {
+        throw new MediaPromoteError(
+          `Không kiểm tra được ${label} trên storage. Vui lòng thử lại.`,
+        );
+      }
+      if (tempHead.exists) {
+        // Object exists but move failed for another reason
+        throw new MediaPromoteError(
+          `Không thể lưu ${label}. Vui lòng tải lại file rồi thử lại.`,
+        );
+      }
     }
-    return result;
+
+    if (options?.onMissing === "clear") {
+      const msg = `${label} tạm không còn trên storage — đã gỡ liên kết. Vui lòng tải lại file rồi lưu lại.`;
+      console.warn(`[media-promote] ${msg}`, url);
+      options.warnings?.push(msg);
+      return "";
+    }
+
+    throw new MediaPromoteError(
+      `Không thể lưu ${label}. File tạm có thể đã hết hạn — vui lòng tải lại rồi thử lại.`,
+    );
   }
 
   async function promoteTempListOrThrow(
@@ -6381,12 +6516,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     markers: string[],
     mover: (u: string) => Promise<string | null>,
     label: string,
+    options?: {
+      onMissing?: PromoteMissingBehavior;
+      warnings?: string[];
+    },
   ): Promise<string[]> {
-    return Promise.all(
+    const promoted = await Promise.all(
       urls
         .filter((u): u is string => typeof u === "string" && u.length > 0)
-        .map((url) => promoteTempOrThrow(url, markers, mover, label)),
+        .map((url) => promoteTempOrThrow(url, markers, mover, label, options)),
     );
+    return promoted.filter((u) => u.length > 0);
   }
 
   async function promoteOptionImagesOrThrow(options: any): Promise<any> {
@@ -6439,8 +6579,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tempObjectKey = `${tempFolder}/${filename}`;
       const finalObjectKey = `${finalFolder}/${filename}`;
 
-      // Promote via server-side CopyObject (no download/re-upload)
-      const moved = await multiR2Storage.moveFile("primary", tempObjectKey, finalObjectKey);
+      // Promote via server-side CopyObject (no download/re-upload); one retry for transient R2 errors
+      let moved = await multiR2Storage.moveFile("primary", tempObjectKey, finalObjectKey);
+      if (!moved.success) {
+        await new Promise((r) => setTimeout(r, 400));
+        moved = await multiR2Storage.moveFile("primary", tempObjectKey, finalObjectKey);
+      }
       if (!moved.success) {
         console.warn(`Failed to move ${tempObjectKey} → ${finalObjectKey}: ${moved.error}`);
         return null;
@@ -6452,6 +6596,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Error moving temporary file to permanent:", error);
       return null;
     }
+  }
+
+  /** After upload lands in a temp folder, verify R2 object then promote to permanent. */
+  async function verifyAndPromoteUploadedTempUrl(
+    tempUrl: string,
+    kind: "sectionAudio" | "descriptionAudio" | "questionAudio" | "descriptionImage",
+  ): Promise<string> {
+    const objectKey = apiMediaUrlToObjectKey(tempUrl);
+    if (!objectKey) {
+      throw new Error(`Invalid uploaded media URL: ${tempUrl}`);
+    }
+    const head = await multiR2Storage.headObject("primary", objectKey);
+    if (head.error === "transient") {
+      throw new Error(`Upload verification failed — không kiểm tra được R2 (lỗi tạm thời)`);
+    }
+    if (!head.exists) {
+      throw new Error(`Upload verification failed — object missing on R2: ${objectKey}`);
+    }
+
+    let promoted: string | null = null;
+    if (kind === "sectionAudio" || kind === "descriptionAudio") {
+      promoted = await moveTemporaryDescriptionAudioToPermanent(tempUrl);
+    } else if (kind === "descriptionImage") {
+      promoted = await moveTemporaryDescriptionImageToPermanent(tempUrl);
+    } else {
+      promoted = await moveTemporaryAudioToPermanent(tempUrl);
+    }
+
+    if (promoted && !isTempMediaUrl(promoted, [
+      ...TEMP_AUDIO_MARKERS,
+      ...TEMP_DESCRIPTION_AUDIO_MARKERS,
+      ...TEMP_DESCRIPTION_IMAGE_MARKERS,
+      ...TEMP_QUESTION_IMAGE_MARKERS,
+    ])) {
+      return promoted;
+    }
+
+    // Copy may have landed even if mover returned null/temp — reuse permanent if present
+    try {
+      const already = await resolveAlreadyPromotedTempUrl(tempUrl);
+      if (already) {
+        await multiR2Storage.deleteFile("primary", objectKey);
+        return already;
+      }
+    } catch {
+      /* fall through to fail the upload */
+    }
+
+    // Do not hand a temp URL back to the client — delete orphan and fail the upload
+    await multiR2Storage.deleteFile("primary", objectKey);
+    throw new Error(
+      `Không thể chuyển file tạm sang lưu trữ chính. Vui lòng tải lại file.`,
+    );
   }
 
   async function moveLegacyTempKeyToPermanent(
@@ -6597,11 +6794,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   }
 
-  // Promote temp section description media → permanent URLs before saving exam JSONB
-  async function promoteExamSectionMedia(section: any): Promise<{
+  // Promote temp section description media → permanent URLs before saving exam JSONB.
+  // Stale temp URLs (GC'd / never promoted historically) are cleared instead of blocking the whole exam save.
+  async function promoteExamSectionMedia(
+    section: any,
+    warnings: string[] = [],
+  ): Promise<{
     descriptionImageUrls: string[];
     descriptionAudioUrl: string;
   }> {
+    const soft = { onMissing: "clear" as const, warnings };
     const rawImages = (section.descriptionImageUrls || []).filter(
       (url: unknown): url is string => typeof url === "string" && url.length > 0,
     );
@@ -6610,6 +6812,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       TEMP_DESCRIPTION_IMAGE_MARKERS,
       moveTemporaryDescriptionImageToPermanent,
       "ảnh mô tả phần thi",
+      soft,
     );
 
     let descriptionAudioUrl = "";
@@ -6619,6 +6822,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         TEMP_DESCRIPTION_AUDIO_MARKERS,
         moveTemporaryDescriptionAudioToPermanent,
         "audio mô tả phần thi",
+        soft,
       );
     }
     return { descriptionImageUrls, descriptionAudioUrl };
@@ -6661,18 +6865,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return null;
   }
 
-  async function sanitizeExamSectionsForStorage(sections: any[]): Promise<any[]> {
+  async function sanitizeExamSectionsForStorage(
+    sections: any[],
+    warnings: string[] = [],
+  ): Promise<any[]> {
     const sanitized = [];
     for (const section of sections) {
-      const media = await promoteExamSectionMedia(section);
+      const media = await promoteExamSectionMedia(section, warnings);
+      // Final guard: never persist temp URLs into exam.sections JSONB
+      let descriptionAudioUrl = media.descriptionAudioUrl || "";
+      if (isTempMediaUrl(descriptionAudioUrl, TEMP_DESCRIPTION_AUDIO_MARKERS)) {
+        warnings.push(
+          "audio mô tả phần thi vẫn là file tạm sau khi promote — đã gỡ để tránh mất file.",
+        );
+        descriptionAudioUrl = "";
+      }
+      const descriptionImageUrls = (media.descriptionImageUrls || []).filter((url) => {
+        if (isTempMediaUrl(url, TEMP_DESCRIPTION_IMAGE_MARKERS)) {
+          warnings.push(
+            "ảnh mô tả phần thi vẫn là file tạm sau khi promote — đã gỡ để tránh mất file.",
+          );
+          return false;
+        }
+        return true;
+      });
       sanitized.push({
         id: section.id,
         sectionName: section.sectionName || section.type || "",
         timeLimit: section.timeLimit || 10,
         passingScore: section.passingScore,
         content: section.content || "",
-        descriptionImageUrls: media.descriptionImageUrls,
-        descriptionAudioUrl: media.descriptionAudioUrl,
+        descriptionImageUrls,
+        descriptionAudioUrl,
         questionSets: (section.questionSets || []).map((qs: any) => ({
           id: qs.id,
           name: qs.name || "",
@@ -6706,7 +6930,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: sectionError });
       }
 
-      const sanitizedSections = await sanitizeExamSectionsForStorage(sections);
+      const mediaWarnings: string[] = [];
+      const sanitizedSections = await sanitizeExamSectionsForStorage(sections, mediaWarnings);
       console.log("Sanitized sections for exam creation:", JSON.stringify(sanitizedSections, null, 2));
 
       // Calculate legacy fields for backward compatibility
@@ -6756,7 +6981,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         exam,
-        message: "Exam created successfully"
+        message: "Exam created successfully",
+        warnings: mediaWarnings.length > 0 ? mediaWarnings : undefined,
       });
     } catch (error) {
       if (error instanceof MediaPromoteError) {
@@ -6790,60 +7016,87 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Exam not found" });
       }
 
-      // Collect old audio URLs from sections
+      // Collect old media URLs from sections
       const oldAudioUrls = new Set<string>();
+      const oldImageUrls = new Set<string>();
       if (oldExam.sections && Array.isArray(oldExam.sections)) {
         for (const section of oldExam.sections as any[]) {
           if (section.descriptionAudioUrl) {
             oldAudioUrls.add(section.descriptionAudioUrl);
           }
+          for (const img of section.descriptionImageUrls || []) {
+            if (typeof img === "string" && img) oldImageUrls.add(img);
+          }
         }
       }
 
       let sanitizedSections = undefined;
+      const mediaWarnings: string[] = [];
       const newAudioUrls = new Set<string>();
+      const newImageUrls = new Set<string>();
       if (sections !== undefined) {
         const sectionError = validateExamSectionsPayload(sections);
         if (sectionError) {
           return res.status(400).json({ message: sectionError });
         }
-        sanitizedSections = await sanitizeExamSectionsForStorage(sections);
+        sanitizedSections = await sanitizeExamSectionsForStorage(sections, mediaWarnings);
+
+        // If soft-clear wiped a failed temp replacement, restore the previous permanent audio
+        // so we never delete a still-valid file just because the new upload could not promote.
+        const oldById = new Map<string, any>();
+        if (Array.isArray(oldExam.sections)) {
+          for (const s of oldExam.sections as any[]) {
+            if (s?.id) oldById.set(s.id, s);
+          }
+        }
+        for (let i = 0; i < sanitizedSections.length; i++) {
+          const raw = sections[i];
+          const san = sanitizedSections[i];
+          const oldSec = san?.id ? oldById.get(san.id) : undefined;
+          const oldAudio =
+            typeof oldSec?.descriptionAudioUrl === "string"
+              ? oldSec.descriptionAudioUrl
+              : "";
+          const clientSent =
+            typeof raw?.descriptionAudioUrl === "string"
+              ? raw.descriptionAudioUrl
+              : "";
+          if (
+            san &&
+            !san.descriptionAudioUrl &&
+            clientSent &&
+            isTempMediaUrl(clientSent, TEMP_DESCRIPTION_AUDIO_MARKERS) &&
+            oldAudio &&
+            !isTempMediaUrl(oldAudio, TEMP_DESCRIPTION_AUDIO_MARKERS)
+          ) {
+            san.descriptionAudioUrl = oldAudio;
+            mediaWarnings.push(
+              "Không thể thay audio phần thi mới — đã giữ audio cũ. Vui lòng tải lại file audio.",
+            );
+          }
+        }
+
         for (const section of sanitizedSections) {
           if (section.descriptionAudioUrl) {
             newAudioUrls.add(section.descriptionAudioUrl);
+          }
+          for (const img of section.descriptionImageUrls || []) {
+            if (typeof img === "string" && img) newImageUrls.add(img);
           }
         }
         console.log("Sanitized sections for exam update:", JSON.stringify(sanitizedSections, null, 2));
       }
 
-      // Find audio files that were removed or changed (in old but not in new)
+      // Only delete media the client intentionally removed/replaced.
+      // Do this AFTER DB update so a failed write cannot orphan the previous file.
       const audioUrlsToDelete =
         sanitizedSections !== undefined
           ? [...oldAudioUrls].filter((url) => !newAudioUrls.has(url))
           : [];
-      
-      // Delete old audio files from R2
-      for (const audioUrl of audioUrlsToDelete) {
-        try {
-          // Extract folder and filename from URL like "/api/exam-description-audio/filename.mp3"
-          const urlParts = audioUrl.split('/');
-          const filename = urlParts.pop();
-          const folderType = urlParts.pop(); // e.g., "exam-description-audio", "description-audio"
-          
-          if (filename && folderType) {
-            const objectKey = `${folderType}/${filename}`;
-            console.log(`Deleting old section audio: ${objectKey}`);
-            const deleteResult = await multiR2Storage.deleteFile("primary", objectKey);
-            if (deleteResult.success) {
-              console.log(`✓ Successfully deleted old section audio: ${objectKey}`);
-            } else {
-              console.warn(`✗ Failed to delete old section audio ${objectKey}:`, deleteResult.error);
-            }
-          }
-        } catch (err) {
-          console.error(`Error deleting audio file ${audioUrl}:`, err);
-        }
-      }
+      const imageUrlsToDelete =
+        sanitizedSections !== undefined
+          ? [...oldImageUrls].filter((url) => !newImageUrls.has(url))
+          : [];
 
       const updatePayload: Record<string, unknown> = {
         title,
@@ -6876,9 +7129,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Exam not found" });
       }
 
+      const deleteSectionMediaUrl = async (mediaUrl: string, kind: "audio" | "image") => {
+        try {
+          const urlParts = mediaUrl.split("/");
+          const filename = urlParts.pop();
+          const folderType = urlParts.pop();
+          if (filename && folderType) {
+            const objectKey = `${folderType}/${filename}`;
+            console.log(`Deleting old section ${kind}: ${objectKey}`);
+            const deleteResult = await multiR2Storage.deleteFile("primary", objectKey);
+            if (deleteResult.success) {
+              console.log(`✓ Successfully deleted old section ${kind}: ${objectKey}`);
+            } else {
+              console.warn(`✗ Failed to delete old section ${kind} ${objectKey}:`, deleteResult.error);
+            }
+          }
+        } catch (err) {
+          console.error(`Error deleting section ${kind} ${mediaUrl}:`, err);
+        }
+      };
+
+      await Promise.all([
+        ...audioUrlsToDelete.map((url) => deleteSectionMediaUrl(url, "audio")),
+        ...imageUrlsToDelete.map((url) => deleteSectionMediaUrl(url, "image")),
+      ]);
+
       res.json({
         exam: updatedExam,
-        message: "Exam updated successfully"
+        message: "Exam updated successfully",
+        warnings: mediaWarnings.length > 0 ? mediaWarnings : undefined,
       });
     } catch (error) {
       if (error instanceof MediaPromoteError) {
@@ -6898,58 +7177,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const { id } = req.params;
-      
-      // Get exam to delete section audio files
       const exam = await storage.getExam(id);
-      if (exam && exam.sections && Array.isArray(exam.sections)) {
-        for (const section of exam.sections as any[]) {
-          if (section.descriptionAudioUrl) {
-            try {
-              const urlParts = section.descriptionAudioUrl.split('/');
-              const filename = urlParts.pop();
-              const folderType = urlParts.pop();
-              
-              if (filename && folderType) {
-                const objectKey = `${folderType}/${filename}`;
-                console.log(`Deleting section audio: ${objectKey}`);
-                const deleteResult = await multiR2Storage.deleteFile("primary", objectKey);
-                if (deleteResult.success) {
-                  console.log(`✓ Successfully deleted section audio: ${objectKey}`);
-                } else {
-                  console.warn(`✗ Failed to delete section audio ${objectKey}:`, deleteResult.error);
-                }
-              }
-            } catch (err) {
-              console.error(`Error deleting section audio:`, err);
-            }
-          }
-        }
+      if (!exam) {
+        return res.status(404).json({ message: "Exam not found" });
       }
-      
-      // Get all questions for this exam to delete audio files
-      const questions = await storage.getQuestionsByExamId(id);
-      
-      // Delete audio files from R2 storage
-      for (const question of questions) {
-        if (question.audioUrl) {
-          // Extract filename from audioUrl like "/api/audio/1756824740827-0xk22e.mp3"
-          const filename = question.audioUrl.split('/').pop();
-          if (filename) {
-            console.log(`Deleting audio file: ${filename}`);
-            const deleteResult = await multiR2Storage.deleteAudio(filename);
-            if (!deleteResult.success) {
-              console.warn(`Failed to delete audio file ${filename}:`, deleteResult.error);
-            } else {
-              console.log(`Successfully deleted audio file: ${filename}`);
-            }
-          }
-        }
-      }
-      
-      const success = await storage.deleteExam(id);
 
+      // Collect exam-owned section media BEFORE deleting the row.
+      // Do NOT delete question-bank audio — questions are shared across exams.
+      const sectionMediaUrls: string[] = [];
+      if (exam.sections && Array.isArray(exam.sections)) {
+        for (const section of exam.sections as any[]) {
+          if (typeof section.descriptionAudioUrl === "string" && section.descriptionAudioUrl) {
+            sectionMediaUrls.push(section.descriptionAudioUrl);
+          }
+          for (const img of section.descriptionImageUrls || []) {
+            if (typeof img === "string" && img) sectionMediaUrls.push(img);
+          }
+        }
+      }
+
+      const success = await storage.deleteExam(id);
       if (!success) {
         return res.status(404).json({ message: "Exam not found" });
+      }
+
+      // Cleanup section media after DB delete so a failed delete cannot orphan live refs
+      for (const mediaUrl of sectionMediaUrls) {
+        try {
+          const key = apiMediaUrlToObjectKey(mediaUrl);
+          if (!key) continue;
+          const deleteResult = await multiR2Storage.deleteFile("primary", key);
+          if (deleteResult.success) {
+            console.log(`✓ Deleted exam section media: ${key}`);
+          } else {
+            console.warn(`✗ Failed to delete exam section media ${key}:`, deleteResult.error);
+          }
+        } catch (err) {
+          console.error(`Error deleting exam section media ${mediaUrl}:`, err);
+        }
       }
 
       res.json({ message: "Exam deleted successfully" });
@@ -7242,25 +7507,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       };
 
-      // Delete old audio files if they are being changed
+      // Collect old audio to delete ONLY after promote + DB write succeed
       const audioFilesToDelete: string[] = [];
-      
-      // Check audioUrl change
       if (audioUrl !== undefined && existingQuestion.audioUrl && audioUrl !== existingQuestion.audioUrl) {
         audioFilesToDelete.push(existingQuestion.audioUrl);
       }
-      
-      // Check descriptionAudioUrl change
       if (descriptionAudioUrl !== undefined && existingQuestion.descriptionAudioUrl && descriptionAudioUrl !== existingQuestion.descriptionAudioUrl) {
         audioFilesToDelete.push(existingQuestion.descriptionAudioUrl);
       }
-      
-      // Delete old audio files in parallel
-      if (audioFilesToDelete.length > 0) {
-        await Promise.all(audioFilesToDelete.map(deleteAudioFile));
-      }
 
-      // Promote media — fail the request if any temp→permanent move fails
+      // Promote media first — fail the request if any temp→permanent move fails
+      // (do not delete the previous R2 object until the row is updated)
       let processedImageUrls = imageUrls;
       if (imageUrls !== undefined) {
         if (Array.isArray(imageUrls) && imageUrls.length > 0) {
@@ -7326,44 +7583,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // If this is a parent question with sub-questions, handle them
       if (subQuestions && Array.isArray(subQuestions)) {
-        // Get existing sub-questions
         const existingSubQuestions = await storage.getSubQuestions(id);
-        const existingSubIds = new Set(existingSubQuestions.map(sq => sq.id));
-        const payloadSubIds = new Set(subQuestions.filter(sq => sq.id).map(sq => sq.id));
-        
-        // 1. Update parent question
-        const updatedQuestion = await storage.updateQuestion(id, {
-          category: category || existingQuestion.category,
-          questionTitle: questionTitle !== undefined ? questionTitle : (existingQuestion as any).questionTitle,
-          description: description !== undefined ? description : existingQuestion.description,
-          descriptionImageUrls: descriptionImageUrls !== undefined ? processedDescriptionImageUrls : existingQuestion.descriptionImageUrls,
-          descriptionAudioUrl: descriptionAudioUrl !== undefined ? processedDescriptionAudioUrl : existingQuestion.descriptionAudioUrl,
-          questionText,
-          questionType: questionType || existingQuestion.questionType,
-          imageUrl: imageUrl !== undefined ? processedImageUrl : existingQuestion.imageUrl,
-          imageUrls: imageUrls !== undefined ? processedImageUrls : existingQuestion.imageUrls,
-          audioUrl: audioUrl !== undefined ? processedAudioUrl : existingQuestion.audioUrl,
-          options: options !== undefined ? processedOptions : options,
-          correctAnswer,
-          explanation: explanation !== undefined ? explanation : existingQuestion.explanation,
-          sortOrder: sortOrder !== undefined ? sortOrder : existingQuestion.sortOrder,
-          language: language || existingQuestion.language,
-          points: points !== undefined ? points : (existingQuestion as any).points || 1,
-          parentId: null, // Ensure parent questions have null parentId
-        });
-
-        // 2. OPTIMIZED: Delete sub-questions in parallel
-        await Promise.all(
-          existingSubQuestions.map(async (existingSub) => {
-            if (!payloadSubIds.has(existingSub.id)) {
-              await storage.deleteQuestion(existingSub.id);
-            }
-          })
+        const existingSubById = new Map(existingSubQuestions.map((sq) => [sq.id, sq]));
+        const existingSubIds = new Set(existingSubById.keys());
+        const payloadSubIds = new Set(
+          subQuestions.filter((sq: any) => sq?.id).map((sq: any) => sq.id as string),
         );
 
-        // 3. OPTIMIZED: Update existing or create new sub-questions in parallel
-        const processedSubQuestions = await Promise.all(
-          subQuestions.map(async (subQ, i) => {
+        // Promote ALL sub media before any DB mutation — a 422 must not leave half-applied state
+        const preparedSubs = await Promise.all(
+          subQuestions.map(async (subQ: any, i: number) => {
             let subProcessedImageUrls = subQ.imageUrls;
             if (subQ.imageUrls !== undefined) {
               if (Array.isArray(subQ.imageUrls) && subQ.imageUrls.length > 0) {
@@ -7398,14 +7627,85 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 moveTemporaryAudioToPermanent,
                 "audio câu hỏi con",
               );
+            } else if (subQ.audioUrl === "" || subQ.audioUrl === null) {
+              subProcessedAudioUrl = null;
             }
 
             const subProcessedOptions = Array.isArray(subQ.options)
               ? await promoteOptionImagesOrThrow(subQ.options)
               : subQ.options;
-            
+
+            const existingSub =
+              subQ.id && existingSubIds.has(subQ.id)
+                ? existingSubById.get(subQ.id)
+                : undefined;
+            if (
+              existingSub?.audioUrl &&
+              subQ.audioUrl !== undefined &&
+              subQ.audioUrl !== existingSub.audioUrl
+            ) {
+              audioFilesToDelete.push(existingSub.audioUrl);
+            }
+
+            return {
+              subQ,
+              i,
+              subProcessedImageUrl,
+              subProcessedImageUrls,
+              subProcessedAudioUrl,
+              subProcessedOptions,
+            };
+          }),
+        );
+
+        // Collect media from subs being removed
+        for (const existingSub of existingSubQuestions) {
+          if (!payloadSubIds.has(existingSub.id)) {
+            if (existingSub.audioUrl) audioFilesToDelete.push(existingSub.audioUrl);
+          }
+        }
+
+        // 1. Update parent
+        const updatedQuestion = await storage.updateQuestion(id, {
+          category: category || existingQuestion.category,
+          questionTitle: questionTitle !== undefined ? questionTitle : (existingQuestion as any).questionTitle,
+          description: description !== undefined ? description : existingQuestion.description,
+          descriptionImageUrls: descriptionImageUrls !== undefined ? processedDescriptionImageUrls : existingQuestion.descriptionImageUrls,
+          descriptionAudioUrl: descriptionAudioUrl !== undefined ? processedDescriptionAudioUrl : existingQuestion.descriptionAudioUrl,
+          questionText,
+          questionType: questionType || existingQuestion.questionType,
+          imageUrl: imageUrl !== undefined ? processedImageUrl : existingQuestion.imageUrl,
+          imageUrls: imageUrls !== undefined ? processedImageUrls : existingQuestion.imageUrls,
+          audioUrl: audioUrl !== undefined ? processedAudioUrl : existingQuestion.audioUrl,
+          options: options !== undefined ? processedOptions : options,
+          correctAnswer,
+          explanation: explanation !== undefined ? explanation : existingQuestion.explanation,
+          sortOrder: sortOrder !== undefined ? sortOrder : existingQuestion.sortOrder,
+          language: language || existingQuestion.language,
+          points: points !== undefined ? points : (existingQuestion as any).points || 1,
+          parentId: null,
+        });
+
+        // 2. Delete removed subs
+        await Promise.all(
+          existingSubQuestions.map(async (existingSub) => {
+            if (!payloadSubIds.has(existingSub.id)) {
+              await storage.deleteQuestion(existingSub.id);
+            }
+          }),
+        );
+
+        // 3. Update / create subs with already-promoted media
+        const processedSubQuestions = await Promise.all(
+          preparedSubs.map(async ({
+            subQ,
+            i,
+            subProcessedImageUrl,
+            subProcessedImageUrls,
+            subProcessedAudioUrl,
+            subProcessedOptions,
+          }) => {
             if (subQ.id && existingSubIds.has(subQ.id)) {
-              // UPDATE existing sub-question
               return await storage.updateQuestion(subQ.id, {
                 questionText: subQ.questionText,
                 imageUrl: subQ.imageUrl !== undefined ? subProcessedImageUrl : null,
@@ -7417,31 +7717,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 points: subQ.points !== undefined ? subQ.points : 1,
                 sortOrder: (sortOrder || existingQuestion.sortOrder) + i + 1,
               });
-            } else {
-              // CREATE new sub-question
-              return await storage.createQuestion({
-                examId: existingQuestion.examId,
-                category: category || existingQuestion.category,
-                language: language || existingQuestion.language,
-                description: null,
-                descriptionImageUrl: null,
-                descriptionImageUrls: null,
-                descriptionAudioUrl: null,
-                questionText: subQ.questionText,
-                questionType: questionType || "multiple_choice",
-                imageUrl: subProcessedImageUrl || null,
-                imageUrls: subProcessedImageUrls || null,
-                audioUrl: subProcessedAudioUrl || null,
-                options: subProcessedOptions,
-                correctAnswer: subQ.correctAnswer,
-                explanation: subQ.explanation || null,
-                points: subQ.points !== undefined ? subQ.points : 1,
-                sortOrder: (sortOrder || existingQuestion.sortOrder) + i + 1,
-                parentId: id,
-              });
             }
-          })
+            return await storage.createQuestion({
+              examId: existingQuestion.examId,
+              category: category || existingQuestion.category,
+              language: language || existingQuestion.language,
+              description: null,
+              descriptionImageUrl: null,
+              descriptionImageUrls: null,
+              descriptionAudioUrl: null,
+              questionText: subQ.questionText,
+              questionType: questionType || "multiple_choice",
+              imageUrl: subProcessedImageUrl || null,
+              imageUrls: subProcessedImageUrls || null,
+              audioUrl: subProcessedAudioUrl || null,
+              options: subProcessedOptions,
+              correctAnswer: subQ.correctAnswer,
+              explanation: subQ.explanation || null,
+              points: subQ.points !== undefined ? subQ.points : 1,
+              sortOrder: (sortOrder || existingQuestion.sortOrder) + i + 1,
+              parentId: id,
+            });
+          }),
         );
+
+        if (audioFilesToDelete.length > 0) {
+          await Promise.all(audioFilesToDelete.map(deleteAudioFile));
+        }
 
         res.json({
           question: updatedQuestion,
@@ -7471,6 +7773,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         if (!updatedQuestion) {
           return res.status(404).json({ message: "Question not found" });
+        }
+
+        if (audioFilesToDelete.length > 0) {
+          await Promise.all(audioFilesToDelete.map(deleteAudioFile));
         }
 
         res.json({
@@ -7767,24 +8073,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
         uploadConfig
       );
 
-      if (uploadResult.success) {
-        console.log(`✓ Uploaded temporary description image: ${fileName} (${context})`);
-        const imageUrl = `/api/${folder}/${fileName}`;
-        res.json({
-          success: true,
-          filename: fileName,
-          imageUrl,
-          url: imageUrl,
-          message: "Tạm lưu hình ảnh mô tả thành công",
-          context
-        });
-      } else {
+      if (!uploadResult.success) {
         console.error("Description image upload failed:", uploadResult.error);
-        res.status(400).json({
+        return res.status(400).json({
           success: false,
           message: uploadResult.error || "Tải lên hình ảnh mô tả thất bại"
         });
       }
+
+      const tempUrl = `/api/${folder}/${fileName}`;
+      let imageUrl = tempUrl;
+      try {
+        imageUrl = await verifyAndPromoteUploadedTempUrl(tempUrl, "descriptionImage");
+      } catch (verifyErr) {
+        await multiR2Storage.deleteFile("primary", `${folder}/${fileName}`);
+        return res.status(500).json({
+          success: false,
+          message:
+            verifyErr instanceof Error
+              ? verifyErr.message
+              : "Upload verification failed",
+        });
+      }
+
+      console.log(`✓ Uploaded description image: ${tempUrl} → ${imageUrl} (${context})`);
+      res.json({
+        success: true,
+        filename: imageUrl.split("/").pop() || fileName,
+        imageUrl,
+        url: imageUrl,
+        message: "Tải lên hình ảnh mô tả thành công",
+        context,
+        promoted: imageUrl !== tempUrl,
+      });
     } catch (error) {
       console.error("Error uploading temporary description image:", error);
       res.status(500).json({
@@ -7838,24 +8159,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
         uploadConfig
       );
 
-      if (uploadResult.success) {
-        console.log(`✓ Uploaded temporary description audio: ${fileName} (${context})`);
-        const audioUrl = `/api/${folder}/${fileName}`;
-        res.json({
-          success: true,
-          filename: fileName,
-          url: audioUrl,
-          audioUrl,
-          message: "Tạm lưu audio mô tả thành công",
-          context
-        });
-      } else {
+      if (!uploadResult.success) {
         console.error("Description audio upload failed:", uploadResult.error);
-        res.status(400).json({
+        return res.status(400).json({
           success: false,
           message: uploadResult.error || "Tải lên audio mô tả thất bại"
         });
       }
+
+      const tempUrl = `/api/${folder}/${fileName}`;
+      let audioUrl = tempUrl;
+      try {
+        audioUrl = await verifyAndPromoteUploadedTempUrl(tempUrl, "descriptionAudio");
+      } catch (verifyErr) {
+        await multiR2Storage.deleteFile("primary", `${folder}/${fileName}`);
+        return res.status(500).json({
+          success: false,
+          message:
+            verifyErr instanceof Error
+              ? verifyErr.message
+              : "Upload verification failed",
+        });
+      }
+
+      console.log(`✓ Uploaded description audio: ${tempUrl} → ${audioUrl} (${context})`);
+      res.json({
+        success: true,
+        filename: audioUrl.split("/").pop() || fileName,
+        url: audioUrl,
+        audioUrl,
+        message: "Tải lên audio mô tả thành công",
+        context,
+        promoted: audioUrl !== tempUrl,
+      });
     } catch (error) {
       console.error("Error uploading temporary description audio:", error);
       res.status(500).json({
@@ -7902,22 +8238,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Temporary description audio download endpoint
   app.get("/api/temp-description-audio/:filename", async (req, res) => {
+    await handleFileDownload("temp-description-audio", req.params.filename, res, "audio/mpeg", 300);
+  });
+
+  /**
+   * Delete permanent media URLs that are not referenced in DB.
+   * Used when leaving create/edit exam without saving session uploads
+   * that were promoted immediately on upload.
+   */
+  app.post("/api/media/cleanup-unreferenced", async (req, res) => {
     try {
-      const { filename } = req.params;
-      const objectKey = `temp-description-audio/${filename}`;
-      
-      const downloadUrl = await r2Manager.generateDownloadUrl("primary", objectKey);
-      
-      if (!downloadUrl) {
-        return res.status(404).json({ error: "Temporary description audio not found" });
+      const sessionUser = (req.session as any)?.user;
+      if (!sessionUser || (sessionUser.role !== "admin" && sessionUser.role !== "manager")) {
+        return res.status(401).json({ message: "Unauthorized" });
       }
 
-      // Redirect to R2 presigned URL to avoid proxy body size limits
-      console.log(`Redirecting to R2 presigned URL for: ${objectKey}`);
-      return res.redirect(downloadUrl);
+      const urls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+      if (urls.length === 0) {
+        return res.json({ deleted: 0, skipped: 0 });
+      }
+
+      const referenced = await loadReferencedMediaObjectKeys();
+      let deleted = 0;
+      let skipped = 0;
+
+      for (const raw of urls) {
+        if (typeof raw !== "string") continue;
+        const key = apiMediaUrlToObjectKey(raw);
+        if (!key || !isSafeUnreferencedCleanupKey(key)) {
+          skipped += 1;
+          continue;
+        }
+        if (referenced.has(key)) {
+          skipped += 1;
+          continue;
+        }
+        const result = await multiR2Storage.deleteFile("primary", key);
+        if (result.success) deleted += 1;
+        else skipped += 1;
+      }
+
+      res.json({ deleted, skipped });
     } catch (error) {
-      console.error("Error serving temporary description audio:", error);
-      res.status(500).json({ error: "Failed to serve temporary description audio" });
+      console.error("Error cleaning unreferenced media:", error);
+      res.status(500).json({ message: "Failed to cleanup media" });
     }
   });
 
@@ -7938,10 +8302,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get context from query string for context-based folder structure
       const context = req.query.context as 'qbank' | 'exam' | undefined;
       const folderName = context ? getContextFolder('temp-description-images', context) : 'temp-description-images';
+      const referenced = await loadReferencedTempObjectKeys();
 
       const results = [];
       for (const filename of filenames) {
         const objectKey = `${folderName}/${filename}`;
+        if (referenced.has(objectKey)) {
+          results.push({ filename, success: false, error: "still referenced in DB", skipped: true });
+          console.warn(`✗ Skip cleanup of referenced temp description image: ${objectKey}`);
+          continue;
+        }
         const result = await multiR2Storage.deleteFile("primary", objectKey);
         results.push({ filename, success: result.success, error: result.error });
         
@@ -7976,10 +8346,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get context from query string for context-based folder structure
       const context = req.query.context as 'qbank' | 'exam' | undefined;
       const folderName = context ? getContextFolder('temp-description-audio', context) : 'temp-description-audio';
+      const referenced = await loadReferencedTempObjectKeys();
 
       const results = [];
       for (const filename of filenames) {
         const objectKey = `${folderName}/${filename}`;
+        if (referenced.has(objectKey)) {
+          results.push({ filename, success: false, error: "still referenced in DB", skipped: true });
+          console.warn(`✗ Skip cleanup of referenced temp description audio: ${objectKey}`);
+          continue;
+        }
         const result = await multiR2Storage.deleteFile("primary", objectKey);
         results.push({ filename, success: result.success, error: result.error });
         

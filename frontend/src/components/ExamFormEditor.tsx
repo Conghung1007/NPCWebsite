@@ -21,6 +21,7 @@ import { ExamQuestionPickerList } from "@/components/ExamQuestionPickerList";
 import {
   cleanupTempMediaUrl,
   cleanupTempMediaUrls,
+  cleanupUnreferencedMediaUrls,
   isTempMediaUrl,
 } from "@/lib/tempMediaCleanup";
 import type { Question } from "@shared/schema";
@@ -105,7 +106,54 @@ export function ExamFormEditor({
   
   // File input refs for section uploads
   const sectionImageInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
-  const audioXhrRefs = useRef<Map<string, XMLHttpRequest>>(new Map());
+  /** Abort handles for in-flight chunked audio uploads (AbortController.abort + uploadId) */
+  const audioUploadControlsRef = useRef<
+    Map<string, { abort: () => void; uploadId: string | null }>
+  >(new Map());
+  /** Media uploaded during this editor session (promoted on upload) — cleaned on leave if unsaved */
+  const sessionUploadedMediaRef = useRef<Set<string>>(new Set());
+  const mediaSaveCommittedRef = useRef(false);
+  const examSectionsRef = useRef(examSections);
+  examSectionsRef.current = examSections;
+  /** Bump to ignore late upload completions after leave/remove */
+  const uploadEpochRef = useRef(0);
+
+  const trackSessionMedia = (url: string | null | undefined) => {
+    if (url) sessionUploadedMediaRef.current.add(url);
+  };
+
+  /** Only delete media uploaded in THIS editor session — never hydrated DB URLs. */
+  const abandonSessionMedia = (urls: string[]) => {
+    const sessionOnly = urls.filter(
+      (u): u is string => Boolean(u) && sessionUploadedMediaRef.current.has(u),
+    );
+    if (sessionOnly.length === 0) return;
+    const temps = sessionOnly.filter(isTempMediaUrl);
+    const permanents = sessionOnly.filter((u) => !isTempMediaUrl(u));
+    if (temps.length) void cleanupTempMediaUrls(temps, "exam");
+    if (permanents.length) void cleanupUnreferencedMediaUrls(permanents);
+    for (const u of sessionOnly) sessionUploadedMediaRef.current.delete(u);
+  };
+
+  const abortAllInFlightUploads = () => {
+    uploadEpochRef.current += 1;
+    for (const [sectionId, ctrl] of audioUploadControlsRef.current.entries()) {
+      try {
+        ctrl.abort();
+      } catch {
+        /* ignore */
+      }
+      if (ctrl.uploadId) {
+        void fetch("/api/audio/chunked-upload/abort", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ uploadId: ctrl.uploadId }),
+          credentials: "include",
+        }).catch(() => {});
+      }
+      audioUploadControlsRef.current.delete(sectionId);
+    }
+  };
 
   // Audio upload state per section
   const [audioUploadState, setAudioUploadState] = useState<{[key: string]: {
@@ -115,6 +163,14 @@ export function ExamFormEditor({
     totalBytes: number;
     fileName: string;
   }}>({});
+  const [imageUploadingSectionIds, setImageUploadingSectionIds] = useState<
+    Set<string>
+  >(() => new Set());
+
+  const isMediaUploading =
+    Object.values(audioUploadState).some((st) => st.isUploading) ||
+    imageUploadingSectionIds.size > 0;
+  const leaveBlocked = isPending || isMediaUploading;
 
   // Helper function to format file size
   const formatFileSize = (bytes: number): string => {
@@ -207,9 +263,47 @@ export function ExamFormEditor({
   };
 
   const leaveExamForm = () => {
-    void cleanupTempMediaUrls(collectSectionTempUrls(examSections), "exam");
+    if (leaveBlocked) {
+      toast({
+        title: "Đang xử lý",
+        description: isPending
+          ? "Vui lòng đợi lưu xong trước khi thoát."
+          : "Vui lòng đợi upload hoàn tất hoặc hủy upload trước khi thoát.",
+        variant: "destructive",
+      });
+      return;
+    }
+    abortAllInFlightUploads();
+    if (!mediaSaveCommittedRef.current) {
+      abandonSessionMedia([...sessionUploadedMediaRef.current]);
+      sessionUploadedMediaRef.current.clear();
+    }
     window.history.back();
   };
+
+  // Cleanup session-only media if the tab is closed without a successful save
+  useEffect(() => {
+    const onPageHide = () => {
+      if (mediaSaveCommittedRef.current) return;
+      abortAllInFlightUploads();
+      const sessionUrls = [...sessionUploadedMediaRef.current];
+      if (sessionUrls.length === 0) return;
+      // keepalive so the request can finish during unload
+      void cleanupTempMediaUrls(
+        sessionUrls.filter(isTempMediaUrl),
+        "exam",
+        { keepalive: true },
+      );
+      void cleanupUnreferencedMediaUrls(
+        sessionUrls.filter((u) => !isTempMediaUrl(u)),
+        { keepalive: true },
+      );
+      sessionUploadedMediaRef.current.clear();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only register once; refs stay current
+  }, []);
 
   const removeExamSection = (sectionId: string) => {
     if (examSections.length <= 1) {
@@ -220,9 +314,33 @@ export function ExamFormEditor({
       });
       return;
     }
+    const ctrl = audioUploadControlsRef.current.get(sectionId);
+    if (ctrl) {
+      ctrl.abort();
+      if (ctrl.uploadId) {
+        void fetch("/api/audio/chunked-upload/abort", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ uploadId: ctrl.uploadId }),
+          credentials: "include",
+        }).catch(() => {});
+      }
+      audioUploadControlsRef.current.delete(sectionId);
+    }
+    setImageUploadingSectionIds((prev) => {
+      if (!prev.has(sectionId)) return prev;
+      const next = new Set(prev);
+      next.delete(sectionId);
+      return next;
+    });
     const removed = examSections.find((s) => s.id === sectionId);
     if (removed) {
-      void cleanupTempMediaUrls(collectSectionTempUrls([removed]), "exam");
+      const urls = [
+        ...collectSectionTempUrls([removed]),
+        ...(removed.descriptionImageUrls || []),
+        removed.descriptionAudioUrl || "",
+      ].filter(Boolean);
+      abandonSessionMedia(urls);
     }
     setExamSections((prev) => prev.filter((section) => section.id !== sectionId));
   };
@@ -266,7 +384,7 @@ export function ExamFormEditor({
         const removed = (section.descriptionImageUrls || []).filter(
           (url) => !imageUrls.includes(url),
         );
-        void cleanupTempMediaUrls(removed, "exam");
+        abandonSessionMedia(removed);
         return { ...section, descriptionImageUrls: imageUrls };
       }),
     );
@@ -280,7 +398,7 @@ export function ExamFormEditor({
           section.descriptionAudioUrl &&
           section.descriptionAudioUrl !== audioUrl
         ) {
-          cleanupTempMediaUrl(section.descriptionAudioUrl, "exam");
+          abandonSessionMedia([section.descriptionAudioUrl]);
         }
         return { ...section, descriptionAudioUrl: audioUrl };
       }),
@@ -307,13 +425,22 @@ export function ExamFormEditor({
       return;
     }
 
+    const epoch = uploadEpochRef.current;
+    setSectionsDirty(true);
+    setImageUploadingSectionIds((prev) => {
+      const next = new Set(prev);
+      next.add(sectionId);
+      return next;
+    });
+
     try {
       const formData = new FormData();
       formData.append('file', file);
 
       const response = await fetch('/api/temp-description-images/upload?context=exam', {
         method: 'POST',
-        body: formData
+        body: formData,
+        credentials: "include",
       });
 
       if (!response.ok) {
@@ -325,6 +452,17 @@ export function ExamFormEditor({
       if (!uploadedUrl) {
         throw new Error("Server không trả về URL hình ảnh");
       }
+
+      if (epoch !== uploadEpochRef.current) {
+        abandonSessionMedia([uploadedUrl]);
+        return;
+      }
+      if (!examSectionsRef.current.some((s) => s.id === sectionId)) {
+        abandonSessionMedia([uploadedUrl]);
+        return;
+      }
+
+      trackSessionMedia(uploadedUrl);
 
       setExamSections((prev) =>
         prev.map((section) =>
@@ -345,10 +483,18 @@ export function ExamFormEditor({
         description: "Hình ảnh mô tả đã được tải lên thành công.",
       });
     } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Lỗi tải lên",
-        description: error.message || "Không thể tải lên hình ảnh."
+      if (epoch === uploadEpochRef.current) {
+        toast({
+          variant: "destructive",
+          title: "Lỗi tải lên",
+          description: error.message || "Không thể tải lên hình ảnh."
+        });
+      }
+    } finally {
+      setImageUploadingSectionIds((prev) => {
+        const next = new Set(prev);
+        next.delete(sectionId);
+        return next;
       });
     }
   };
@@ -402,7 +548,7 @@ export function ExamFormEditor({
   });
 
   useUnsavedChangesWarning(
-    (sectionsDirty || form.formState.isDirty) && !isPending,
+    (sectionsDirty || form.formState.isDirty || isMediaUploading) && !isPending,
   );
 
   const onSubmit = async (data: ExamFormData) => {
@@ -414,11 +560,10 @@ export function ExamFormEditor({
       });
       return;
     }
-    const uploading = Object.values(audioUploadState).some((st) => st.isUploading);
-    if (uploading) {
+    if (isMediaUploading) {
       toast({
         title: "Đang tải lên",
-        description: "Vui lòng đợi upload audio hoàn tất trước khi lưu.",
+        description: "Vui lòng đợi upload ảnh/audio hoàn tất trước khi lưu.",
         variant: "destructive",
       });
       return;
@@ -439,6 +584,8 @@ export function ExamFormEditor({
     }
     try {
       await onSubmitExam(data, examSections);
+      mediaSaveCommittedRef.current = true;
+      sessionUploadedMediaRef.current.clear();
       setSectionsDirty(false);
     } catch {
       // Parent mutation onError already surfaces the API message (e.g. promote failure)
@@ -453,6 +600,7 @@ export function ExamFormEditor({
           <Button
             variant="ghost"
             onClick={leaveExamForm}
+            disabled={leaveBlocked}
             className="mr-4"
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
@@ -770,9 +918,12 @@ export function ExamFormEditor({
                             inputRef?.click();
                           }}
                           className="flex items-center gap-1.5"
+                          disabled={imageUploadingSectionIds.has(section.id) || isPending}
                         >
                           <ImageIcon className="w-3.5 h-3.5" />
-                          Thêm hình ảnh
+                          {imageUploadingSectionIds.has(section.id)
+                            ? "Đang tải ảnh..."
+                            : "Thêm hình ảnh"}
                         </Button>
                         
                         <Button
@@ -784,7 +935,10 @@ export function ExamFormEditor({
                             audioInput?.click();
                           }}
                           className="flex items-center gap-1.5"
-                          disabled={audioUploadState[section.id]?.isUploading}
+                          disabled={
+                            Boolean(audioUploadState[section.id]?.isUploading) ||
+                            isPending
+                          }
                         >
                           <Volume2 className="w-3.5 h-3.5" />
                           {audioUploadState[section.id]?.isUploading ? "Đang tải..." : "Thêm audio (tối đa 50MB)"}
@@ -829,10 +983,18 @@ export function ExamFormEditor({
                             variant="outline"
                             size="sm"
                             onClick={() => {
-                              const xhr = audioXhrRefs.current.get(section.id);
-                              if (xhr) {
-                                xhr.abort();
-                                audioXhrRefs.current.delete(section.id);
+                              const ctrl = audioUploadControlsRef.current.get(section.id);
+                              if (ctrl) {
+                                ctrl.abort();
+                                if (ctrl.uploadId) {
+                                  void fetch("/api/audio/chunked-upload/abort", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ uploadId: ctrl.uploadId }),
+                                    credentials: "include",
+                                  }).catch(() => {});
+                                }
+                                audioUploadControlsRef.current.delete(section.id);
                               }
                             }}
                             className="w-full text-red-600 hover:text-red-700 hover:bg-red-50"
@@ -856,8 +1018,9 @@ export function ExamFormEditor({
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) {
-                            handleSectionDescriptionImageUpload(file, section.id);
+                            void handleSectionDescriptionImageUpload(file, section.id);
                           }
+                          e.target.value = "";
                         }}
                       />
 
@@ -880,6 +1043,9 @@ export function ExamFormEditor({
                             e.target.value = '';
                             return;
                           }
+
+                          const epoch = uploadEpochRef.current;
+                          setSectionsDirty(true);
                           
                           setAudioUploadState(prev => ({
                             ...prev,
@@ -901,7 +1067,14 @@ export function ExamFormEditor({
                             let aborted = false;
 
                             const abortController = new AbortController();
-                            audioXhrRefs.current.set(section.id, { abort: () => { aborted = true; abortController.abort(); } } as any);
+                            const markAborted = () => {
+                              aborted = true;
+                              abortController.abort();
+                            };
+                            audioUploadControlsRef.current.set(section.id, {
+                              abort: markAborted,
+                              uploadId: null,
+                            });
 
                             try {
                               // Step 1: Initialize chunked upload
@@ -915,6 +1088,7 @@ export function ExamFormEditor({
                                   context: 'exam',
                                   totalSize: file.size
                                 }),
+                                credentials: "include",
                                 signal: abortController.signal
                               });
 
@@ -925,6 +1099,10 @@ export function ExamFormEditor({
 
                               const initData = await initResponse.json();
                               uploadId = initData.uploadId;
+                              audioUploadControlsRef.current.set(section.id, {
+                                abort: markAborted,
+                                uploadId,
+                              });
 
                               // Step 2: Upload chunks sequentially
                               for (let i = 0; i < totalChunks; i++) {
@@ -936,7 +1114,12 @@ export function ExamFormEditor({
 
                                 const chunkResponse = await fetch(
                                   `/api/audio/chunked-upload/chunk?uploadId=${uploadId}&chunkIndex=${i}`,
-                                  { method: 'POST', body: chunk, signal: abortController.signal }
+                                  {
+                                    method: 'POST',
+                                    body: chunk,
+                                    credentials: "include",
+                                    signal: abortController.signal,
+                                  }
                                 );
 
                                 if (!chunkResponse.ok) {
@@ -956,6 +1139,7 @@ export function ExamFormEditor({
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ uploadId }),
+                                credentials: "include",
                                 signal: abortController.signal
                               });
 
@@ -965,6 +1149,15 @@ export function ExamFormEditor({
                               }
 
                               const result = await completeResponse.json();
+                              if (
+                                epoch !== uploadEpochRef.current ||
+                                aborted ||
+                                !examSectionsRef.current.some((s) => s.id === section.id)
+                              ) {
+                                if (result.audioUrl) abandonSessionMedia([result.audioUrl]);
+                                return;
+                              }
+                              trackSessionMedia(result.audioUrl);
                               updateSectionDescriptionAudio(section.id, result.audioUrl);
                               toast({
                                 title: "Thành công",
@@ -972,16 +1165,20 @@ export function ExamFormEditor({
                               });
                             } catch (uploadError: any) {
                               console.error('Chunked upload error:', uploadError);
-                              if (uploadId && !aborted) {
+                              // Always abort server-side chunks on cancel or error
+                              if (uploadId) {
                                 try {
                                   await fetch('/api/audio/chunked-upload/abort', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ uploadId })
+                                    body: JSON.stringify({ uploadId }),
+                                    credentials: "include",
                                   });
                                 } catch {}
                               }
-                              if (uploadError.name === 'AbortError' || aborted) {
+                              if (epoch !== uploadEpochRef.current) {
+                                // left the form — skip toast
+                              } else if (uploadError.name === 'AbortError' || aborted) {
                                 toast({ title: "Đã hủy", description: "Upload đã bị hủy" });
                               } else {
                                 toast({
@@ -996,7 +1193,7 @@ export function ExamFormEditor({
                                 delete newState[section.id];
                                 return newState;
                               });
-                              audioXhrRefs.current.delete(section.id);
+                              audioUploadControlsRef.current.delete(section.id);
                               e.target.value = '';
                             }
                           })();
@@ -1243,6 +1440,7 @@ export function ExamFormEditor({
                 variant="outline"
                 size="lg"
                 onClick={leaveExamForm}
+                disabled={leaveBlocked}
                 data-testid="button-cancel"
               >
                 Hủy bỏ
@@ -1250,11 +1448,7 @@ export function ExamFormEditor({
               <Button
                 type="submit"
                 size="lg"
-                disabled={
-                  isPending ||
-                  !readyToSubmit ||
-                  Object.values(audioUploadState).some((st) => st.isUploading)
-                }
+                disabled={isPending || !readyToSubmit || isMediaUploading}
                 data-testid="button-create"
               >
                 {isPending ? (

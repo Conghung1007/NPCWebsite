@@ -142,8 +142,7 @@ export default function CreateArticle() {
     const onLeave = () => {
       const urls = extractTempImageUrlsFromHtml(form.getValues("content") || "");
       if (urls.length === 0) return;
-      // best-effort; may not complete on hard close
-      void cleanupTempMediaUrls(urls, "article");
+      void cleanupTempMediaUrls(urls, "article", { keepalive: true });
     };
     window.addEventListener("pagehide", onLeave);
     return () => window.removeEventListener("pagehide", onLeave);

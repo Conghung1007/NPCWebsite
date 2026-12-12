@@ -49,10 +49,15 @@ export default function CreateExam() {
       }
       return result;
     },
-    onSuccess: () => {
+    onSuccess: (result: { warnings?: string[] }) => {
+      const warnings = result?.warnings?.filter(Boolean) || [];
       toast({
         title: "Thành công",
-        description: "Tạo bài thi thành công",
+        description:
+          warnings.length > 0
+            ? `Đã tạo bài thi. Lưu ý: ${warnings[0]}`
+            : "Tạo bài thi thành công",
+        variant: warnings.length > 0 ? "destructive" : "default",
       });
       queryClient.invalidateQueries({ queryKey: examKeys.all });
       queryClient.invalidateQueries({ queryKey: examKeys.adminAll });

@@ -40,14 +40,16 @@ export function normalizeCompareAtPriceVnd(
   return list;
 }
 
-/** Số đề hiển thị trên cửa hàng — ưu tiên đề đã gắn, fallback examCount khai báo. */
+/**
+ * Số đề hiển thị trên cửa hàng.
+ * Luôn dùng số đề đã gắn thực tế (kể cả 0) — không fallback sang examCount khai báo
+ * để tránh gói trống vẫn hiện "5 đề".
+ */
 export function resolveDisplayExamCount(
-  examCount: number,
+  _examCount: number,
   linkedExamCount: number,
 ): number {
-  return linkedExamCount > 0
-    ? linkedExamCount
-    : Math.max(0, Math.floor(examCount) || 0);
+  return Math.max(0, Math.floor(linkedExamCount) || 0);
 }
 
 export async function listExamPackages(opts?: {
@@ -184,7 +186,7 @@ export async function ensureDefaultExamPackages(): Promise<void> {
       name: `Gói đề ${level}`,
       description: `Gói luyện thi cấp ${level}`,
       level,
-      examCount: 5,
+      examCount: 0,
       priceVnd: EXAM_PACKAGE_PRICE_VND,
       isActive: true,
       sortOrder: order++,
@@ -590,7 +592,7 @@ export async function reviewExamPackage(input: {
   return updated ?? null;
 }
 
-/** Activate entitlement after PayOS payment (idempotent if already active) */
+/** Activate entitlement after SePay payment (idempotent if already active) */
 export async function activateEntitlementForPackage(input: {
   userId: string;
   packageId: string;

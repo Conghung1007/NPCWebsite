@@ -15,7 +15,6 @@
     "@aws-sdk/s3-request-presigner": "^3.859.0",
     "@google-cloud/storage": "^7.16.0",
     "@neondatabase/serverless": "^0.10.4",
-    "@payos/node": "^2.0.5",
     "@types/memoizee": "^0.4.12",
     "@types/multer": "^2.0.0",
     "connect-pg-simple": "^10.0.0",

@@ -569,10 +569,9 @@ export class MemStorage implements IStorage {
       updateData.portal !== undefined ? updateData.portal : existingArticle.portal;
     let slug =
       updateData.slug !== undefined ? updateData.slug : existingArticle.slug;
-    if (
-      updateData.title !== existingArticle.title &&
-      updateData.slug === undefined
-    ) {
+    const titleChanged = updateData.title !== existingArticle.title;
+    const portalChanged = portal !== existingArticle.portal;
+    if ((titleChanged || portalChanged) && updateData.slug === undefined) {
       slug = await allocateUniqueSlug(updateData.title, async (s) =>
         Array.from(this.articles.values()).some(
           (a) => a.id !== id && a.portal === portal && a.slug === s,
@@ -603,31 +602,33 @@ export class MemStorage implements IStorage {
     const article = this.articles.get(id);
     if (!article) return false;
 
-    const allArticles = Array.from(this.articles.values());
-    const sortedArticles = allArticles.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-    const currentIndex = sortedArticles.findIndex(a => a.id === id);
-    
+    const sortedArticles = Array.from(this.articles.values())
+      .filter((a) => a.portal === article.portal)
+      .sort((a, b) => {
+        const aOrder = a.sortOrder || 0;
+        const bOrder = b.sortOrder || 0;
+        if (aOrder !== bOrder) return aOrder - bOrder;
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
+    const currentIndex = sortedArticles.findIndex((a) => a.id === id);
     if (currentIndex === -1) return false;
-    
+
     let targetIndex: number;
-    if (direction === 'up' && currentIndex > 0) {
+    if (direction === "up" && currentIndex > 0) {
       targetIndex = currentIndex - 1;
-    } else if (direction === 'down' && currentIndex < sortedArticles.length - 1) {
+    } else if (direction === "down" && currentIndex < sortedArticles.length - 1) {
       targetIndex = currentIndex + 1;
     } else {
-      return false; // Can't move further
+      return false;
     }
 
-    // Swap sort orders
-    const currentOrder = sortedArticles[currentIndex].sortOrder || 0;
-    const targetOrder = sortedArticles[targetIndex].sortOrder || 0;
-    
-    const updatedCurrent = { ...sortedArticles[currentIndex], sortOrder: targetOrder };
-    const updatedTarget = { ...sortedArticles[targetIndex], sortOrder: currentOrder };
-    
-    this.articles.set(updatedCurrent.id, updatedCurrent);
-    this.articles.set(updatedTarget.id, updatedTarget);
-    
+    const reordered = [...sortedArticles];
+    const [moved] = reordered.splice(currentIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+
+    for (let i = 0; i < reordered.length; i++) {
+      this.articles.set(reordered[i].id, { ...reordered[i], sortOrder: i });
+    }
     return true;
   }
 
@@ -1567,7 +1568,9 @@ export class DatabaseStorage implements IStorage {
     if (!existing) return null;
     const portal = updateData.portal ?? existing.portal;
     let slug = updateData.slug !== undefined ? updateData.slug : existing.slug;
-    if (updateData.title !== existing.title && updateData.slug === undefined) {
+    const titleChanged = updateData.title !== existing.title;
+    const portalChanged = portal !== existing.portal;
+    if ((titleChanged || portalChanged) && updateData.slug === undefined) {
       slug = await allocateUniqueSlug(updateData.title, async (s) => {
         const [hit] = await db
           .select({ id: articles.id })
@@ -1591,59 +1594,46 @@ export class DatabaseStorage implements IStorage {
   }
 
   async moveArticleOrder(id: string, direction: 'up' | 'down'): Promise<boolean> {
-    // Get all articles sorted by order (then by creation date as secondary sort)
-    const allArticles = await db.select().from(articles);
-    const sortedArticles = allArticles.sort((a, b) => {
+    const existing = await this.getArticle(id);
+    if (!existing) return false;
+
+    // Reorder only within the same portal so admin filters stay consistent
+    const portalArticles = await db
+      .select()
+      .from(articles)
+      .where(eq(articles.portal, existing.portal));
+    const sortedArticles = portalArticles.sort((a, b) => {
       const aOrder = a.sortOrder || 0;
       const bOrder = b.sortOrder || 0;
-      if (aOrder !== bOrder) {
-        return aOrder - bOrder;
-      }
-      // If sortOrder is the same, sort by creation date (oldest first)
+      if (aOrder !== bOrder) return aOrder - bOrder;
       return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     });
-    
-    const currentIndex = sortedArticles.findIndex(a => a.id === id);
+
+    const currentIndex = sortedArticles.findIndex((a) => a.id === id);
     if (currentIndex === -1) return false;
-    
+
     let targetIndex: number;
-    if (direction === 'up' && currentIndex > 0) {
+    if (direction === "up" && currentIndex > 0) {
       targetIndex = currentIndex - 1;
-    } else if (direction === 'down' && currentIndex < sortedArticles.length - 1) {
+    } else if (direction === "down" && currentIndex < sortedArticles.length - 1) {
       targetIndex = currentIndex + 1;
     } else {
-      return false; // Can't move further
+      return false;
     }
 
-    // Instead of swapping, assign new sequential sort orders
-    // This ensures proper ordering even when multiple items have the same sortOrder
-    const updates: Promise<any>[] = [];
-    
-    for (let i = 0; i < sortedArticles.length; i++) {
-      let newSortOrder: number;
-      
-      if (i === currentIndex) {
-        // Current item moves to target position
-        newSortOrder = targetIndex;
-      } else if (i === targetIndex) {
-        // Target item moves to current position  
-        newSortOrder = currentIndex;
-      } else if (direction === 'up' && i >= targetIndex && i < currentIndex) {
-        // Items between target and current shift down
-        newSortOrder = i + 1;
-      } else if (direction === 'down' && i > currentIndex && i <= targetIndex) {
-        // Items between current and target shift up
-        newSortOrder = i - 1;
-      } else {
-        // All other items maintain their relative position
-        newSortOrder = i;
-      }
-      
-      if (newSortOrder !== i) {
+    const reordered = [...sortedArticles];
+    const [moved] = reordered.splice(currentIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+
+    // Always rewrite sequential orders so tied sortOrder:0 rows stay stable
+    const updates: Promise<unknown>[] = [];
+    for (let i = 0; i < reordered.length; i++) {
+      if ((reordered[i].sortOrder || 0) !== i) {
         updates.push(
-          db.update(articles)
-            .set({ sortOrder: newSortOrder })
-            .where(eq(articles.id, sortedArticles[i].id))
+          db
+            .update(articles)
+            .set({ sortOrder: i })
+            .where(eq(articles.id, reordered[i].id)),
         );
       }
     }

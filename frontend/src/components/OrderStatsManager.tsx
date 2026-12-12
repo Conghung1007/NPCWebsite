@@ -175,27 +175,27 @@ export function OrderStatsManager() {
               Thống kê đơn hàng
             </CardTitle>
             <CardDescription>
-              Doanh thu lớp học · PayOS · khoảng lọc theo ngày tạo đơn
+              Doanh thu lớp học · SePay · khoảng lọc theo ngày tạo đơn
             </CardDescription>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
-            <div className="flex gap-2">
-              <div>
+            <div className="grid grid-cols-1 gap-2 w-full sm:w-auto sm:grid-cols-2">
+              <div className="min-w-0">
                 <Label className="text-xs">Từ ngày</Label>
                 <Input
                   type="date"
                   value={from}
                   onChange={(e) => setFrom(e.target.value)}
-                  className="w-[150px]"
+                  className="w-full sm:w-[150px]"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label className="text-xs">Đến ngày</Label>
                 <Input
                   type="date"
                   value={to}
                   onChange={(e) => setTo(e.target.value)}
-                  className="w-[150px]"
+                  className="w-full sm:w-[150px]"
                 />
               </div>
             </div>

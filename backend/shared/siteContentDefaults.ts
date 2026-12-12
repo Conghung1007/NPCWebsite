@@ -28,7 +28,7 @@ export const CLASSES_CONTENT_DEFAULTS: Record<string, string> = {
   eyebrow: "Đào tạo tiếng Nhật",
   heroTitle: "Lớp đang tuyển sinh",
   heroDescription:
-    "Chọn lớp phù hợp lịch và cấp độ — thanh toán online qua PayOS.",
+    "Chọn lớp phù hợp lịch và cấp độ — thanh toán QR chuyển khoản tự xác nhận.",
   "empty-title": "Chưa có lớp đang mở",
   "empty-description": "Vui lòng quay lại sau hoặc liên hệ tư vấn.",
   "empty-cta": "Tư vấn miễn phí",

@@ -1412,7 +1412,7 @@ function SectionPropsForm({
         <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
           <div className="space-y-0.5">
             <Label className="text-sm font-medium">
-              Hiện khối «Quy trình quyền thi»
+              Hiện khối «Quy trình và quyền thi»
             </Label>
             <p className="text-xs text-muted-foreground">
               Hiển thị hướng dẫn quyền thi bên dưới danh sách gói.

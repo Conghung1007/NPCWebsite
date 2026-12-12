@@ -62,6 +62,7 @@ const optionSchema = z.union([
 
 // Single question schema for each question box
 const singleQuestionSchema = z.object({
+  id: z.string().optional(), // Existing DB id when editing (parent or sub-question)
   questionText: z.string().min(1, "Nội dung câu hỏi là bắt buộc"),
   description: z.string().optional(),
   descriptionImageUrls: z.array(z.string()).default([]), // Array of description image URLs
@@ -110,6 +111,7 @@ const defaultFormValues: QuestionFormData = {
   questionTitle: "",
   sortOrder: 0,
   questions: [{
+    id: undefined,
     questionText: "",
     description: "",
     descriptionImageUrls: [],
@@ -472,7 +474,7 @@ export function QuestionBankManager() {
           explanation: firstQuestion.explanation,
           points: firstQuestion.points,
           subQuestions: remainingQuestions.map(q => ({
-            id: (q as any).id,
+            id: q.id,
             questionText: q.questionText,
             imageUrl: q.imageUrl,
             imageUrls: q.imageUrls,
@@ -651,17 +653,18 @@ export function QuestionBankManager() {
     
     // Build questions array: parent + sub-questions
     const questionsArray = [{
+      id: question.id,
       questionText: question.questionText,
       description: question.description || "",
       descriptionImageUrls: descriptionImageUrls,
-      descriptionAudioUrl: (question as any).descriptionAudioUrl || "", // Load description audio
+      descriptionAudioUrl: (question as any).descriptionAudioUrl || "",
       points: parseFloat((question as any).points) || 1, // Parse as float since DB returns NUMERIC as string
       options,
       correctAnswer: question.correctAnswer,
       explanation: question.explanation || "",
       imageUrl: question.imageUrl || "",
       imageUrls: questionImageUrls,
-      audioUrl: "", // No audio for question content
+      audioUrl: (question as any).audioUrl || "",
     }];
     
     // Add sub-questions if they exist
@@ -716,6 +719,7 @@ export function QuestionBankManager() {
         }
         
         questionsArray.push({
+          id: subQ.id,
           questionText: subQ.questionText || "",
           description: "", // Sub-questions don't have description
           descriptionImageUrls: [],
@@ -726,7 +730,7 @@ export function QuestionBankManager() {
           explanation: subQ.explanation || "",
           imageUrl: subQ.imageUrl || "",
           imageUrls: subImageUrls,
-          audioUrl: "", // No audio for question content
+          audioUrl: subQ.audioUrl || "",
         });
       }
     }
@@ -776,6 +780,7 @@ export function QuestionBankManager() {
     const lastQuestion = currentQuestions[currentQuestions.length - 1];
     const newQuestion = JSON.parse(JSON.stringify(lastQuestion));
     // Clear all content fields but keep structure (options count, etc)
+    newQuestion.id = undefined; // New box must not reuse an existing DB id
     newQuestion.questionText = "";
     newQuestion.description = "";
     newQuestion.correctAnswer = "";
@@ -783,6 +788,8 @@ export function QuestionBankManager() {
     newQuestion.imageUrl = "";  // Clear single image
     newQuestion.imageUrls = []; // Clear multiple images
     newQuestion.audioUrl = "";  // Clear audio
+    newQuestion.descriptionAudioUrl = "";
+    newQuestion.descriptionImageUrls = [];
     newQuestion.options = newQuestion.options.map(() => ({ text: "", imageUrl: "", imageUrls: [] })); // Keep same number of options but clear content
     form.setValue("questions", [...currentQuestions, newQuestion]);
   };

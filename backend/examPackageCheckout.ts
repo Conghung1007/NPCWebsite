@@ -12,7 +12,7 @@ import {
   getExamPackage,
   listActivePackageIdsForUser,
 } from "./examEntitlements";
-import { generateUniquePayosOrderCode } from "./payosOrderCode";
+import { generateUniqueSepayCode } from "./sepay";
 
 const ORDER_TTL_MS = 30 * 60 * 1000;
 
@@ -79,7 +79,7 @@ async function assertCanPurchasePackage(
     )
     .limit(1);
   if (pendingOrder) {
-    throw new Error("Bạn đã có đơn PayOS đang chờ thanh toán cho gói này");
+    throw new Error("Bạn đã có đơn đang chờ thanh toán cho gói này");
   }
 }
 
@@ -102,14 +102,14 @@ export async function createExamPackageOrder(input: {
 
   await assertCanPurchasePackage(input.userId, pkg.id);
 
-  const payosOrderCode = await generateUniquePayosOrderCode();
+  const sepayCode = await generateUniqueSepayCode();
 
   const [order] = await db
     .insert(examPackageOrders)
     .values({
       id: randomUUID(),
       code: generateOrderCode(),
-      payosOrderCode,
+      sepayCode,
       userId: input.userId,
       packageId: pkg.id,
       amountVnd: pkg.priceVnd,
@@ -124,8 +124,6 @@ export async function createExamPackageOrder(input: {
 export async function updateExamPackageOrderPayment(
   orderId: string,
   data: {
-    paymentLinkId?: string;
-    checkoutUrl?: string;
     entitlementId?: string;
   },
 ): Promise<ExamPackageOrder | null> {
@@ -137,13 +135,15 @@ export async function updateExamPackageOrderPayment(
   return row ?? null;
 }
 
-export async function getExamPackageOrderByPayosCode(
-  payosOrderCode: number,
+export async function getExamPackageOrderBySepayCode(
+  sepayCode: string,
 ): Promise<ExamPackageOrder | undefined> {
+  const code = sepayCode.trim().toUpperCase();
+  if (!code) return undefined;
   const [row] = await db
     .select()
     .from(examPackageOrders)
-    .where(eq(examPackageOrders.payosOrderCode, payosOrderCode))
+    .where(eq(examPackageOrders.sepayCode, code))
     .limit(1);
   return row;
 }
@@ -191,8 +191,8 @@ export async function fulfillExamPackageOrder(
   const ent = await activateEntitlementForPackage({
     userId: order.userId,
     packageId: order.packageId,
-    reviewedBy: "payos",
-    note: `PayOS ${order.code}`,
+    reviewedBy: "sepay",
+    note: `SePay ${order.code}`,
   });
 
   const [updated] = await db

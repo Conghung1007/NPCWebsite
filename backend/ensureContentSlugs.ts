@@ -28,15 +28,6 @@ export async function ensureContentSlugs(): Promise<void> {
         await pool.query(`ALTER TABLE exams ADD COLUMN slug text`);
       }
 
-      await pool.query(`
-        CREATE UNIQUE INDEX IF NOT EXISTS articles_portal_slug_uidx
-        ON articles (portal, slug) WHERE slug IS NOT NULL AND slug <> ''
-      `);
-      await pool.query(`
-        CREATE UNIQUE INDEX IF NOT EXISTS exams_slug_uidx
-        ON exams (slug) WHERE slug IS NOT NULL AND slug <> ''
-      `);
-
       const articleRows = await pool.query<{
         id: string;
         title: string;
@@ -63,11 +54,17 @@ export async function ensureContentSlugs(): Promise<void> {
         }
       }
 
-      const usedArticle = new Set(
-        articleRows.rows
-          .filter((r) => r.slug)
-          .map((r) => `${r.portal}::${r.slug}`),
-      );
+      const usedArticle = new Set<string>();
+      // Keep first occurrence of each portal::slug; reallocate collisions + missing
+      for (const row of articleRows.rows) {
+        if (!row.slug) continue;
+        const key = `${row.portal}::${row.slug}`;
+        if (usedArticle.has(key)) {
+          row.slug = null;
+          continue;
+        }
+        usedArticle.add(key);
+      }
 
       for (const row of articleRows.rows) {
         if (row.slug) continue;
@@ -75,6 +72,7 @@ export async function ensureContentSlugs(): Promise<void> {
           usedArticle.has(`${row.portal}::${s}`),
         );
         usedArticle.add(`${row.portal}::${slug}`);
+        row.slug = slug;
         await pool.query(`UPDATE articles SET slug = $1 WHERE id = $2`, [
           slug,
           row.id,
@@ -87,9 +85,15 @@ export async function ensureContentSlugs(): Promise<void> {
         slug: string | null;
       }>(`SELECT id, title, slug FROM exams`);
 
-      const usedExam = new Set(
-        examRows.rows.filter((r) => r.slug).map((r) => r.slug as string),
-      );
+      const usedExam = new Set<string>();
+      for (const row of examRows.rows) {
+        if (!row.slug) continue;
+        if (usedExam.has(row.slug)) {
+          row.slug = null;
+          continue;
+        }
+        usedExam.add(row.slug);
+      }
 
       for (const row of examRows.rows) {
         if (row.slug) continue;
@@ -97,11 +101,22 @@ export async function ensureContentSlugs(): Promise<void> {
           usedExam.has(s),
         );
         usedExam.add(slug);
+        row.slug = slug;
         await pool.query(`UPDATE exams SET slug = $1 WHERE id = $2`, [
           slug,
           row.id,
         ]);
       }
+
+      // Create unique indexes only after collisions are repaired
+      await pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS articles_portal_slug_uidx
+        ON articles (portal, slug) WHERE slug IS NOT NULL AND slug <> ''
+      `);
+      await pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS exams_slug_uidx
+        ON exams (slug) WHERE slug IS NOT NULL AND slug <> ''
+      `);
     })().catch((err) => {
       ready = null;
       throw err;

@@ -104,10 +104,15 @@ export default function EditExam() {
       }
       return result;
     },
-    onSuccess: () => {
+    onSuccess: (result: { warnings?: string[] }) => {
+      const warnings = result?.warnings?.filter(Boolean) || [];
       toast({
         title: "Thành công",
-        description: "Cập nhật bài thi thành công",
+        description:
+          warnings.length > 0
+            ? `Đã cập nhật bài thi. Lưu ý: ${warnings[0]}`
+            : "Cập nhật bài thi thành công",
+        variant: warnings.length > 0 ? "destructive" : "default",
       });
       queryClient.invalidateQueries({ queryKey: examKeys.all });
       queryClient.invalidateQueries({ queryKey: examKeys.adminAll });

@@ -56,7 +56,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS cart_items_cart_class_idx ON cart_items (cart_
 CREATE TABLE IF NOT EXISTS orders (
   id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
   code text NOT NULL UNIQUE,
-  payos_order_code integer NOT NULL UNIQUE,
+  sepay_code text NOT NULL UNIQUE,
   full_name text NOT NULL,
   phone text NOT NULL,
   email text NOT NULL,
@@ -64,8 +64,6 @@ CREATE TABLE IF NOT EXISTS orders (
   user_id varchar,
   total_vnd integer NOT NULL DEFAULT 0,
   status text NOT NULL DEFAULT 'pending',
-  payment_link_id text,
-  checkout_url text,
   paid_at timestamp,
   expires_at timestamp,
   created_at timestamp NOT NULL DEFAULT now(),

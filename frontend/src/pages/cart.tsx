@@ -120,18 +120,22 @@ export default function CartPage() {
             {cart?.hasExamPackages ? (
               <p className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
                 Gói đề trong giỏ — bấm Thanh toán, đăng ký hoặc đăng nhập nhanh
-                rồi trả qua PayOS để mở quyền thi.
+                rồi quét QR chuyển khoản để mở quyền thi.
               </p>
             ) : null}
 
-            <div className="flex items-center justify-between border-t pt-4">
-              <div>
+            <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
                 <p className="text-sm text-muted-foreground">Tổng cộng</p>
-                <p className="text-2xl font-bold text-primary">
+                <p className="text-xl sm:text-2xl font-bold text-primary break-words">
                   {formatVnd(cart?.totalVnd || 0)}
                 </p>
               </div>
-              <Button size="lg" onClick={() => setLocation("/checkout")}>
+              <Button
+                size="lg"
+                className="w-full sm:w-auto shrink-0"
+                onClick={() => setLocation("/checkout")}
+              >
                 Thanh toán
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Button>

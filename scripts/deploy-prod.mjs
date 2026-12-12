@@ -2,18 +2,17 @@
 /**
  * Production deploy guard for Railway.
  *
- * Source of truth: GitHub branch `main` → Railway service `web`.
- * Feature work stays on NPCv1.0 (or other branches); merge into main to ship.
+ * Source of truth: GitHub branch `NPCv1.0` → Railway service `web`.
  *
  * Usage:
- *   npm run deploy:prod           # push main (triggers Railway) if needed, else redeploy
- *   npm run deploy:prod -- --up   # upload current tree via `railway up` (main only)
+ *   npm run deploy:prod           # redeploy from origin/NPCv1.0
+ *   npm run deploy:prod -- --up   # upload current tree via `railway up` (NPCv1.0 only)
  */
 import { execSync } from "node:child_process";
 import process from "node:process";
 
 const SERVICE = "web";
-const PROD_BRANCH = "main";
+const PROD_BRANCH = "NPCv1.0";
 
 function sh(cmd, opts = {}) {
   return execSync(cmd, {
@@ -35,7 +34,7 @@ if (branch !== PROD_BRANCH) {
   console.error(
     `[deploy:prod] Refusing to deploy from '${branch}'.\n` +
       `  Production only deploys from '${PROD_BRANCH}'.\n` +
-      `  Merge your branch into ${PROD_BRANCH}, checkout ${PROD_BRANCH}, then retry.`,
+      `  Checkout ${PROD_BRANCH}, then retry.`,
   );
   process.exit(1);
 }
@@ -72,7 +71,7 @@ if (useRailwayUp) {
     shInherit(`railway redeploy -s ${SERVICE} -y --from-source`);
   } catch {
     console.log(
-      "[deploy:prod] redeploy --from-source failed; falling back to railway up from main",
+      `[deploy:prod] redeploy --from-source failed; falling back to railway up from ${PROD_BRANCH}`,
     );
     shInherit(`railway up -s ${SERVICE} -d`);
   }

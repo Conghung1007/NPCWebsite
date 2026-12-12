@@ -26,7 +26,7 @@ services:
 
     region: singapore
 
-    branch: main
+    branch: NPCv1.0
 
     autoDeployTrigger: commit
 
@@ -77,15 +77,11 @@ services:
 
         sync: false
 
-      - key: PAYOS_CLIENT_ID
+      - key: SEPAY_API_KEY
 
         sync: false
 
-      - key: PAYOS_API_KEY
-
-        sync: false
-
-      - key: PAYOS_CHECKSUM_KEY
+      - key: SEPAY_CODE_PREFIX
 
         sync: false
 

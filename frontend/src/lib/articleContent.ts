@@ -1,3 +1,10 @@
+import {
+  sanitizeArticleHtml,
+  sanitizeEmbedVideoUrl,
+} from "@shared/sanitizeHtml";
+
+export { sanitizeEmbedVideoUrl };
+
 /** Detect TipTap / HTML article body vs legacy markdown */
 export function isHtmlContent(content: string): boolean {
   const t = content.trimStart();
@@ -69,5 +76,6 @@ export function getArticlePlainPreview(content: string, maxLen = 160): string {
 /** Normalize content to HTML for safe rendering */
 export function articleContentToHtml(content: string): string {
   if (!content?.trim()) return "";
-  return isHtmlContent(content) ? content : markdownToHtml(content);
+  const html = isHtmlContent(content) ? content : markdownToHtml(content);
+  return sanitizeArticleHtml(html);
 }

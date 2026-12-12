@@ -11,6 +11,7 @@ import {
   getArticleCoverUrl,
   getArticlePlainPreview,
   isHtmlContent,
+  sanitizeEmbedVideoUrl,
 } from "@/lib/articleContent";
 import { articlePublicPath } from "@/lib/contentPaths";
 import { looksLikeUuid } from "@shared/contentSlug";
@@ -93,21 +94,23 @@ export default function ArticleDetail({
     });
   };
 
-  // Get related articles (same category; exclude current)
-  const getRelatedArticles = () => {
+  const relatedArticles = useMemo(() => {
     if (!allArticles || !article) return [];
-    const otherArticles = allArticles.filter((a) => a.id !== article.id);
-    const shuffled = [...otherArticles].sort(() => 0.5 - Math.random());
-    return shuffled.slice(0, 3);
-  };
-
-  const relatedArticles = getRelatedArticles();
+    return allArticles
+      .filter((a) => a.id !== article.id)
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+      .slice(0, 3);
+  }, [allArticles, article]);
   const coverUrl = useMemo(
     () => (article ? getArticleCoverUrl(article) : null),
     [article],
   );
   const htmlBody = useMemo(
     () => (article ? articleContentToHtml(article.content) : ""),
+    [article],
+  );
+  const safeVideoUrl = useMemo(
+    () => (article ? sanitizeEmbedVideoUrl(article.videoUrl) : null),
     [article],
   );
   const showHeaderImage =
@@ -212,21 +215,21 @@ export default function ArticleDetail({
               data-format={isHtmlContent(article.content) ? "html" : "markdown"}
             />
 
-            {article.videoUrl && (
+            {safeVideoUrl ? (
               <div className="mt-10">
                 <h3 className="font-display text-xl font-semibold text-foreground mb-4">
                   Video liên quan
                 </h3>
                 <div className="aspect-video rounded-lg overflow-hidden border border-border">
                   <iframe
-                    src={article.videoUrl}
+                    src={safeVideoUrl}
                     className="w-full h-full"
                     allowFullScreen
                     title={`Video: ${article.title}`}
                   />
                 </div>
               </div>
-            )}
+            ) : null}
 
             <div className="mt-12 p-6 rounded-lg bg-primary/5 border border-primary/15">
               <h3 className="text-lg font-semibold text-foreground mb-2">

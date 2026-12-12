@@ -249,26 +249,54 @@ export class MultiR2StorageService {
     }
   }
 
-  /** True if object key exists in the provider bucket. */
-  async objectExists(
+  /**
+   * HeadObject result that distinguishes missing keys from transient errors.
+   * Callers must not treat `error: "transient"` as "file does not exist".
+   */
+  async headObject(
     provider: string,
     filePath: string,
-  ): Promise<boolean> {
+  ): Promise<{ exists: boolean; error?: "not_found" | "transient" }> {
     try {
       const config = EXTERNAL_R2_CONFIGS[provider];
-      if (!config) return false;
+      if (!config) return { exists: false, error: "transient" };
       const client = r2Manager.getClient(provider);
-      if (!client) return false;
+      if (!client) return { exists: false, error: "transient" };
       await client.send(
         new HeadObjectCommand({
           Bucket: config.bucketName,
           Key: filePath,
         }),
       );
-      return true;
-    } catch {
-      return false;
+      return { exists: true };
+    } catch (error: unknown) {
+      const err = error as {
+        name?: string;
+        Code?: string;
+        $metadata?: { httpStatusCode?: number };
+      };
+      const status = err?.$metadata?.httpStatusCode;
+      const code = err?.name || err?.Code || "";
+      if (
+        status === 404 ||
+        code === "NotFound" ||
+        code === "NoSuchKey" ||
+        code === "NotFoundError"
+      ) {
+        return { exists: false, error: "not_found" };
+      }
+      console.warn(`HeadObject transient error for ${filePath}:`, error);
+      return { exists: false, error: "transient" };
     }
+  }
+
+  /** True if object key exists in the provider bucket. Transient errors → false. */
+  async objectExists(
+    provider: string,
+    filePath: string,
+  ): Promise<boolean> {
+    const head = await this.headObject(provider, filePath);
+    return head.exists;
   }
 
   /**
@@ -328,11 +356,17 @@ export class MultiR2StorageService {
   ): Promise<{ success: boolean; error?: string }> {
     const copied = await this.copyFile(provider, sourceKey, destKey);
     if (!copied.success) {
-      const destOk = await this.objectExists(provider, destKey);
-      if (destOk) {
+      const destHead = await this.headObject(provider, destKey);
+      if (destHead.exists) {
         // Already promoted (retry after partial failure)
         await this.deleteFile(provider, sourceKey);
         return { success: true };
+      }
+      if (destHead.error === "transient") {
+        return {
+          success: false,
+          error: `Transient error checking destination after copy: ${destKey}`,
+        };
       }
       return copied;
     }
@@ -353,6 +387,17 @@ export class MultiR2StorageService {
     config: MediaUploadConfig,
   ): Promise<UploadResult> {
     try {
+      if (
+        typeof config.maxSizeBytes === "number" &&
+        config.maxSizeBytes > 0 &&
+        fileBuffer.length > config.maxSizeBytes
+      ) {
+        return {
+          success: false,
+          error: `File exceeds max size of ${config.maxSizeBytes} bytes`,
+        };
+      }
+
       const fullPath = `${config.folder}/${fileName}`;
       const client = r2Manager.getClient(config.provider);
       if (!client) {

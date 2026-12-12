@@ -62,15 +62,17 @@ export default function CheckoutPage() {
     try {
       const res = await apiRequest("POST", "/api/checkout", form);
       const data = await res.json();
-      if (data.checkoutUrl) {
-        window.location.href = data.checkoutUrl;
-        return;
+      const orderCode = data.order?.code as string | undefined;
+      if (!orderCode) {
+        throw new Error(data.message || "Không nhận được mã đơn");
       }
-      toast({
-        title: "Đơn đã tạo",
-        description: data.message || "Chờ cấu hình PayOS để thanh toán online.",
-      });
-      setLocation(`/checkout/success?order=${encodeURIComponent(data.order.code)}`);
+      if (data.message && !data.payment?.qrImageUrl) {
+        toast({
+          title: "Đơn đã tạo",
+          description: data.message,
+        });
+      }
+      setLocation(`/checkout/success?order=${encodeURIComponent(orderCode)}`);
     } catch (err: any) {
       toast({
         title: "Không thanh toán được",
@@ -110,7 +112,7 @@ export default function CheckoutPage() {
           </h1>
           <p className="text-sm text-muted-foreground text-center mb-8">
             Giỏ đã sẵn sàng. Đăng ký nhanh (~1 phút, xác minh email) hoặc đăng
-            nhập rồi thanh toán PayOS.
+            nhập rồi quét QR chuyển khoản.
           </p>
 
           <div className="border border-emerald-100 bg-white p-5 mb-6 space-y-3">
@@ -162,14 +164,51 @@ export default function CheckoutPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50/60 to-white">
-      <div className="max-w-4xl mx-auto px-4 py-12 grid gap-10 lg:grid-cols-5">
-        <form onSubmit={handleSubmit} className="lg:col-span-3 space-y-4">
-          <h1 className="font-serif text-3xl font-bold mb-2">Thanh toán</h1>
-          <p className="text-sm text-muted-foreground mb-6">
+    <div className="min-h-screen bg-gradient-to-b from-emerald-50/60 to-white overflow-x-hidden">
+      <div className="max-w-4xl mx-auto px-4 py-8 sm:py-12 grid gap-8 lg:gap-10 lg:grid-cols-5">
+        <aside className="lg:col-span-2 lg:order-2 border border-emerald-100 bg-white p-4 sm:p-5 h-fit rounded-xl">
+          <h2 className="font-semibold mb-4">Đơn hàng</h2>
+          <ul className="space-y-3 mb-4">
+            {items.map((item) => (
+              <li key={item.id} className="flex justify-between gap-2 text-sm min-w-0">
+                <span className="line-clamp-2 min-w-0 break-words">
+                  {isClassCartItem(item)
+                    ? item.classSession.title
+                    : isExamPackageCartItem(item)
+                      ? item.examPackage.name
+                      : "—"}
+                </span>
+                <span className="shrink-0 font-medium">
+                  {formatVnd(
+                    isClassCartItem(item)
+                      ? item.classSession.priceVnd
+                      : isExamPackageCartItem(item)
+                        ? item.examPackage.priceVnd
+                        : 0,
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-between border-t pt-3 font-bold gap-2">
+            <span>Tổng</span>
+            <span className="text-primary break-words text-right">
+              {formatVnd(cart?.totalVnd || 0)}
+            </span>
+          </div>
+          <Link href="/cart" className="text-sm text-primary mt-4 inline-block">
+            Sửa giỏ hàng
+          </Link>
+        </aside>
+
+        <form onSubmit={handleSubmit} className="lg:col-span-3 lg:order-1 space-y-4">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold mb-2">
+            Thanh toán
+          </h1>
+          <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
             {needsLogin
-              ? "Xác nhận thông tin và thanh toán PayOS — quyền thi gói đề mở ngay sau khi trả tiền."
-              : "Không cần tài khoản — nhập thông tin liên hệ để nhận xác nhận đăng ký."}
+              ? "Xác nhận thông tin rồi quét QR chuyển khoản — quyền thi mở ngay khi tiền vào."
+              : "Không cần tài khoản — nhập thông tin liên hệ rồi quét QR để thanh toán."}
           </p>
 
           <div>
@@ -212,42 +251,9 @@ export default function CheckoutPage() {
           </div>
 
           <Button type="submit" size="lg" className="w-full" disabled={submitting}>
-            {submitting ? "Đang xử lý..." : "Thanh toán với PayOS"}
+            {submitting ? "Đang tạo đơn..." : "Tạo đơn & hiện QR chuyển khoản"}
           </Button>
         </form>
-
-        <aside className="lg:col-span-2 border border-emerald-100 bg-white p-5 h-fit">
-          <h2 className="font-semibold mb-4">Đơn hàng</h2>
-          <ul className="space-y-3 mb-4">
-            {items.map((item) => (
-              <li key={item.id} className="flex justify-between gap-2 text-sm">
-                <span className="line-clamp-2">
-                  {isClassCartItem(item)
-                    ? item.classSession.title
-                    : isExamPackageCartItem(item)
-                      ? item.examPackage.name
-                      : "—"}
-                </span>
-                <span className="shrink-0 font-medium">
-                  {formatVnd(
-                    isClassCartItem(item)
-                      ? item.classSession.priceVnd
-                      : isExamPackageCartItem(item)
-                        ? item.examPackage.priceVnd
-                        : 0,
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="flex justify-between border-t pt-3 font-bold">
-            <span>Tổng</span>
-            <span className="text-primary">{formatVnd(cart?.totalVnd || 0)}</span>
-          </div>
-          <Link href="/cart" className="text-sm text-primary mt-4 inline-block">
-            Sửa giỏ hàng
-          </Link>
-        </aside>
       </div>
     </div>
   );

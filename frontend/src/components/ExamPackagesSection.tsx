@@ -84,7 +84,7 @@ function PackageCardPrice({
             {formatVnd(sale.compareAtPriceVnd!)}
           </p>
           <p
-            className="mt-0.5 text-[1.75rem] font-black tabular-nums leading-none"
+            className="mt-0.5 text-[1.35rem] sm:text-[1.75rem] font-black tabular-nums leading-none break-words"
             style={{ color: TNJS.orange }}
           >
             {formatVnd(sale.salePriceVnd)}
@@ -252,8 +252,8 @@ export function ExamPackagesSection({
       )}
 
       {isLoading ? (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          {Array.from({ length: 5 }).map((_, i) => (
+        <div className="grid gap-5 sm:gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
             <PackageCardSkeleton key={i} />
           ))}
         </div>
@@ -274,7 +274,7 @@ export function ExamPackagesSection({
           </p>
         </div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="grid gap-5 sm:gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {sorted.map((pkg) => {
             const ent = byPackageId.get(pkg.id);
             const active =
@@ -385,7 +385,7 @@ export function ExamPackagesSection({
                   <PackageCardPrice pkg={pkg} active={!!active} />
                   <span
                     className={cn(
-                      "inline-flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-2.5 text-sm font-bold uppercase tracking-wide text-white transition-colors",
+                      "inline-flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-2.5 text-sm font-bold uppercase tracking-wide text-white transition-colors whitespace-normal text-center leading-snug",
                       active && "opacity-90",
                     )}
                     style={{
@@ -400,19 +400,15 @@ export function ExamPackagesSection({
                               : TNJS.orange,
                     }}
                   >
-                    {active ? (
-                      "Xem đề trong gói"
+                    {comingSoon ? (
+                      "Đang cập nhật"
                     ) : pending ? (
                       <>
                         <Clock className="h-4 w-4" />
-                        Xem chi tiết
+                        Xem các đề trong gói
                       </>
-                    ) : comingSoon ? (
-                      "Đang cập nhật"
-                    ) : inCart ? (
-                      "Xem đề trong gói"
                     ) : (
-                      "Xem chi tiết"
+                      "Xem các đề trong gói"
                     )}
                   </span>
                 </div>
@@ -465,6 +461,37 @@ export function ExamPackagesSection({
 }
 
 export function ExamAccessGuide() {
+  const steps = [
+    {
+      step: "01",
+      title: "Khách",
+      body: (
+        <>
+          Chỉ thi các đề{" "}
+          <strong className="text-white">miễn phí</strong>.
+        </>
+      ),
+    },
+    {
+      step: "02",
+      title: "Tài khoản",
+      body: (
+        <>
+          Thi đề miễn phí +{" "}
+          <strong className="text-white">thi thử đề số 1</strong> mỗi cấp (tối đa{" "}
+          <strong className="text-white">10 câu</strong>).
+        </>
+      ),
+    },
+    {
+      step: "03",
+      title: "Mua gói",
+      body: (
+        <>Mở toàn bộ đề trong gói đã chọn — thi không giới hạn lượt.</>
+      ),
+    },
+  ] as const;
+
   return (
     <section
       className="mt-0 py-12 sm:py-16"
@@ -472,53 +499,31 @@ export function ExamAccessGuide() {
       aria-labelledby="exam-access-guide"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <TnjsPillTitle id="exam-access-guide" variant="onDark" className="mb-10">
-          Quy trình quyền thi
-        </TnjsPillTitle>
-        <div className="grid gap-8 md:grid-cols-3">
-          {[
-            {
-              step: "01",
-              title: "Khách",
-              body: (
-                <>
-                  Chỉ thi các đề{" "}
-                  <strong className="text-white">miễn phí</strong>.
-                </>
-              ),
-            },
-            {
-              step: "02",
-              title: "Tài khoản",
-              body: (
-                <>
-                  Thi đề miễn phí +{" "}
-                  <strong className="text-white">thi thử đề số 1</strong> mỗi cấp
-                  (tối đa <strong className="text-white">10 câu</strong>).
-                </>
-              ),
-            },
-            {
-              step: "03",
-              title: "Mua gói",
-              body: (
-                <>
-                  Mở toàn bộ đề trong gói đã chọn — thi không giới hạn lượt.
-                </>
-              ),
-            },
-          ].map((item) => (
-            <div key={item.step} className="text-center md:text-left">
-              <p
-                className="mb-2 text-xs font-bold tracking-[0.2em]"
-                style={{ color: TNJS.green }}
+        <div className="rounded-2xl border border-white/15 bg-white/[0.03] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-8 overflow-hidden">
+          <TnjsPillTitle
+            id="exam-access-guide"
+            variant="onDark"
+            className="mb-6 sm:mb-10"
+          >
+            Quy trình và quyền thi
+          </TnjsPillTitle>
+          <div className="grid gap-3 sm:gap-5 md:grid-cols-3">
+            {steps.map((item) => (
+              <div
+                key={item.step}
+                className="flex h-full flex-col rounded-xl border border-white/12 bg-black/25 px-4 py-5 sm:px-5 sm:py-6 text-left"
               >
-                {item.step}
-              </p>
-              <h3 className="mb-2 text-lg font-bold text-white">{item.title}</h3>
-              <p className="text-sm leading-relaxed text-white/70">{item.body}</p>
-            </div>
-          ))}
+                <p
+                  className="mb-3 text-xs font-bold tracking-[0.2em]"
+                  style={{ color: TNJS.green }}
+                >
+                  {item.step}
+                </p>
+                <h3 className="mb-3 text-lg font-bold text-white">{item.title}</h3>
+                <p className="text-sm leading-relaxed text-white/70">{item.body}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </section>

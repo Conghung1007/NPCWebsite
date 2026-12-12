@@ -28,7 +28,7 @@ import {
   listActivePackageIdsForUser,
   resolveDisplayExamCount,
 } from "./examEntitlements";
-import { generateUniquePayosOrderCode } from "./payosOrderCode";
+import { generateUniqueSepayCode } from "./sepay";
 
 const CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ORDER_PENDING_TTL_MS = 30 * 60 * 1000;
@@ -656,13 +656,13 @@ export async function createPendingOrder(
       classItems[0]?.classSession?.portal ||
       (packageItems.length > 0 ? "luyenthi" : "luyenthi");
 
-    const payosOrderCode = await generateUniquePayosOrderCode();
+    const sepayCode = await generateUniqueSepayCode();
 
     const [order] = await db
       .insert(orders)
       .values({
         code: generateOrderCode(),
-        payosOrderCode,
+        sepayCode,
         fullName: input.fullName.trim(),
         phone: input.phone.trim(),
         email: input.email.trim().toLowerCase(),
@@ -727,8 +727,6 @@ export async function createPendingOrder(
 export async function updateOrderPayment(
   orderId: string,
   data: {
-    paymentLinkId?: string;
-    checkoutUrl?: string;
     status?: string;
   },
 ): Promise<Order | null> {
@@ -753,13 +751,15 @@ export async function getOrderByCode(code: string): Promise<
   return { ...order, items };
 }
 
-export async function getOrderByPayosCode(
-  payosOrderCode: number,
+export async function getOrderBySepayCode(
+  sepayCode: string,
 ): Promise<(Order & { items: OrderItem[] }) | undefined> {
+  const code = sepayCode.trim().toUpperCase();
+  if (!code) return undefined;
   const [order] = await db
     .select()
     .from(orders)
-    .where(eq(orders.payosOrderCode, payosOrderCode));
+    .where(eq(orders.sepayCode, code));
   if (!order) return undefined;
   const items = await db
     .select()
@@ -788,7 +788,7 @@ export async function markOrderPaid(orderId: string): Promise<Order | null> {
         await activateEntitlementForPackage({
           userId: order.userId,
           packageId: item.packageId,
-          reviewedBy: "payos",
+          reviewedBy: "sepay",
           note: `Đơn ${order.code}`,
         });
       } catch {
