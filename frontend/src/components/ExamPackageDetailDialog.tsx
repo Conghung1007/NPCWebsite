@@ -53,23 +53,42 @@ type PackageDetailResponse = PackageDetailSource & {
   exams: PackageExamRow[];
 };
 
+function packageBelongLabel(level?: string | null): string {
+  const lv = (level || "").trim().toUpperCase();
+  return lv ? `Thuộc gói ${lv}` : "Thuộc gói";
+}
+
+/**
+ * Labels inside a paid package must not say "Miễn phí" for package exams.
+ * Only true free-trial demos (package price = 0) use "Đề dùng thử miễn phí".
+ */
 function examAccessLabel(
   exam: PackageExamRow,
-  opts: { ownsPackage: boolean; isAuthenticated: boolean },
+  opts: {
+    ownsPackage: boolean;
+    isAuthenticated: boolean;
+    packagePriceVnd: number;
+    packageLevel?: string | null;
+  },
 ): { kind: "open" | "trial" | "locked"; label: string } {
   if (opts.ownsPackage) {
     return { kind: "open", label: "Làm bài" };
   }
-  if (exam.isDemo) {
-    return { kind: "open", label: "Miễn phí" };
-  }
+  const paidPackage = opts.packagePriceVnd > 0;
   if (exam.isLevelTrial) {
     return {
       kind: "trial",
       label: opts.isAuthenticated ? "Thi thử" : "Thi thử (cần đăng nhập)",
     };
   }
-  return { kind: "locked", label: "Mở khóa sau khi mua gói" };
+  if (exam.isDemo && !paidPackage) {
+    return { kind: "open", label: "Đề dùng thử miễn phí" };
+  }
+  // Paid package: isDemo flag on package exams is not a storefront free offer
+  return {
+    kind: "locked",
+    label: packageBelongLabel(opts.packageLevel),
+  };
 }
 
 export function ExamPackageDetailDialog({
@@ -105,6 +124,9 @@ export function ExamPackageDetailDialog({
   const exams = data?.exams || [];
   const examCount = detail ? getEffectiveExamCount(detail) : 0;
   const sale = detail ? getPackageSaleInfo(detail) : null;
+  const packagePriceVnd = detail ? Math.max(0, Number(detail.priceVnd) || 0) : 0;
+  const packageLevel = detail?.level || null;
+  const paidPackage = packagePriceVnd > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -191,11 +213,18 @@ export function ExamPackageDetailDialog({
                 const access = examAccessLabel(exam, {
                   ownsPackage,
                   isAuthenticated,
+                  packagePriceVnd,
+                  packageLevel,
                 });
                 const href = examPublicPath(exam);
                 const canOpen =
                   access.kind === "open" ||
                   (access.kind === "trial" && isAuthenticated);
+                const showFreeTrialBadge =
+                  !!exam.isDemo && !paidPackage && !ownsPackage;
+                const showPackageBadge =
+                  ownsPackage ||
+                  (!exam.isLevelTrial && (paidPackage || !exam.isDemo));
 
                 const accessChip = canOpen ? (
                   <span
@@ -236,20 +265,20 @@ export function ExamPackageDetailDialog({
                         </p>
                       ) : null}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {exam.isDemo ? (
+                        {showFreeTrialBadge ? (
                           <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                            Miễn phí
+                            Đề dùng thử miễn phí
                           </span>
                         ) : null}
-                        {exam.isLevelTrial && !exam.isDemo ? (
+                        {exam.isLevelTrial ? (
                           <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
                             Có thi thử
                           </span>
                         ) : null}
-                        {!exam.isDemo && !exam.isLevelTrial ? (
+                        {showPackageBadge ? (
                           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-600">
                             {ownsPackage
-                              ? "Thuộc gói"
+                              ? packageBelongLabel(packageLevel)
                               : "Mở khóa sau khi mua gói"}
                           </span>
                         ) : null}

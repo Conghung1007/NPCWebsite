@@ -1,4 +1,5 @@
 import type { SiteSettingsInput } from "@shared/siteSettings";
+import { LEGAL_ENTITY } from "@/lib/legalEntity";
 
 /** Keys owned by Cpanel → Thông tin liên hệ → Nút nổi (group hub). */
 export const FLOAT_WIDGET_KEYS = [
@@ -15,12 +16,20 @@ export const FLOAT_WIDGET_KEYS = [
 
 export type FloatWidgetKey = (typeof FLOAT_WIDGET_KEYS)[number];
 
-/** Brand defaults (same contacts as tnjs.vn) when Cpanel fields are still empty. */
-export const DEFAULT_FLOAT_HOTLINE = "0964 885 053";
-export const DEFAULT_FLOAT_CALL = "0964 885 053";
-export const DEFAULT_FLOAT_ZALO = "https://zalo.me/0964885053";
+/** Brand defaults when Cpanel fields are empty or still hold placeholder numbers. */
+export const DEFAULT_FLOAT_HOTLINE = LEGAL_ENTITY.phone;
+export const DEFAULT_FLOAT_CALL = LEGAL_ENTITY.phone;
+export const DEFAULT_FLOAT_ZALO = `https://zalo.me/${LEGAL_ENTITY.phoneTel}`;
 export const DEFAULT_FLOAT_MESSENGER = "https://m.me/NgoaiNguTriNhan";
 export const DEFAULT_FLOAT_FACEBOOK = "https://www.facebook.com/NgoaiNguTriNhan/";
+
+/** Sample / placeholder numbers that must never show on the live site. */
+const PLACEHOLDER_PHONE_DIGITS = new Set([
+  "02812345678",
+  "0909123456",
+  "0123456789",
+  "0987654321",
+]);
 
 export function pickFloatWidgetFields(
   source: Partial<SiteSettingsInput> | null | undefined,
@@ -70,6 +79,35 @@ export function pickContactOwnedSiteFields(
 
 export function digitsOnly(value: string): string {
   return (value || "").replace(/\D/g, "");
+}
+
+export function isPlaceholderPhone(value: string): boolean {
+  const d = digitsOnly(value);
+  if (!d) return true;
+  if (PLACEHOLDER_PHONE_DIGITS.has(d)) return true;
+  // Reject obvious templates like 028 1234 xxxx / 0909 123 xxx
+  if (/^0281234/.test(d) || /^0909123/.test(d)) return true;
+  return false;
+}
+
+/** Display label for hotline — falls back to official number. */
+export function resolvePublicHotline(...candidates: Array<string | null | undefined>): string {
+  for (const c of candidates) {
+    const v = (c || "").trim();
+    if (v && !isPlaceholderPhone(v)) return v;
+  }
+  return DEFAULT_FLOAT_HOTLINE;
+}
+
+/** tel:+84… href for Vietnamese numbers. */
+export function formatTelHref(hotline: string): string | null {
+  const digits = digitsOnly(hotline);
+  if (!digits || isPlaceholderPhone(digits)) return null;
+  if (digits.startsWith("84") && digits.length >= 11) return `tel:+${digits}`;
+  if (digits.startsWith("0") && digits.length >= 9) {
+    return `tel:+84${digits.slice(1)}`;
+  }
+  return `tel:+${digits}`;
 }
 
 /** Prefer explicit m.me URL; else derive from facebook.com/PageName. */
@@ -124,8 +162,7 @@ export function resolveZaloUrl(zaloUrl: string, hotline: string): string | null 
 }
 
 export function resolveTelHref(hotline: string): string | null {
-  const phone = digitsOnly(hotline);
-  return phone ? `tel:${phone}` : null;
+  return formatTelHref(hotline);
 }
 
 export type FloatResolvedLinks = {
@@ -150,16 +187,14 @@ export function resolveFloatLinks(
   opts?: FloatResolveOptions,
 ): FloatResolvedLinks {
   const s = settings || {};
-  const hotline =
-    (s.hotline || "").trim() ||
-    (opts?.contactHotline || "").trim() ||
-    DEFAULT_FLOAT_CALL;
+  const hotline = resolvePublicHotline(
+    s.hotline,
+    opts?.contactHotline,
+    DEFAULT_FLOAT_CALL,
+  );
   const zalo =
     s.floatZaloEnabled !== false
-      ? resolveZaloUrl(
-          s.zaloUrl || "",
-          (s.hotline || "").trim() || DEFAULT_FLOAT_HOTLINE,
-        ) || DEFAULT_FLOAT_ZALO
+      ? resolveZaloUrl(s.zaloUrl || "", hotline) || DEFAULT_FLOAT_ZALO
       : null;
   const facebook = (s.facebookUrl || "").trim() || DEFAULT_FLOAT_FACEBOOK;
   const messengerDirect =
@@ -171,7 +206,9 @@ export function resolveFloatLinks(
         DEFAULT_FLOAT_MESSENGER
       : null;
   const call =
-    s.floatCallEnabled !== false ? resolveTelHref(hotline) : null;
+    s.floatCallEnabled !== false
+      ? resolveTelHref(hotline) || formatTelHref(DEFAULT_FLOAT_CALL)
+      : null;
 
   return {
     messenger,

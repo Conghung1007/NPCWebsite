@@ -47,9 +47,10 @@ export type PublicSiteSettings = SiteSettingsInput & { portal: PortalId };
 
 export const DEFAULT_SITE_SETTINGS: SiteSettingsInput = {
   siteName: "Trí Nhân Academy",
-  hotline: "",
-  email: "",
-  address: "",
+  hotline: "0964 885 053",
+  email: "info@np-company.vn",
+  address:
+    "354 Lê Quang Định, Phường Bình Lợi Trung, Thành phố Hồ Chí Minh, Việt Nam",
   facebookUrl: "",
   youtubeUrl: "",
   zaloUrl: "",

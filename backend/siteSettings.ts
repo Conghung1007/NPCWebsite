@@ -38,11 +38,46 @@ export function ensureFloatWidgetColumns(): Promise<void> {
   return floatColumnsReady;
 }
 
+const PLACEHOLDER_HOTLINES = new Set([
+  "02812345678",
+  "0909123456",
+  "0123456789",
+  "0987654321",
+]);
+const OFFICIAL_HOTLINE = "0964 885 053";
+const OFFICIAL_EMAIL = "info@np-company.vn";
+
+function digitsOnly(value: string): string {
+  return (value || "").replace(/\D/g, "");
+}
+
+function sanitizeHotline(raw: string | null | undefined): string {
+  const v = (raw || "").trim();
+  if (!v) return "";
+  const d = digitsOnly(v);
+  if (
+    !d ||
+    PLACEHOLDER_HOTLINES.has(d) ||
+    /^0281234/.test(d) ||
+    /^0909123/.test(d)
+  ) {
+    return OFFICIAL_HOTLINE;
+  }
+  return v;
+}
+
+function sanitizeEmail(raw: string | null | undefined): string {
+  const v = (raw || "").trim();
+  if (!v) return "";
+  if (/example\.|test@|trinhan\.academy$/i.test(v)) return OFFICIAL_EMAIL;
+  return v;
+}
+
 function rowToInput(row: SiteSetting): SiteSettingsInput {
   return {
     siteName: row.siteName || "",
-    hotline: row.hotline || "",
-    email: row.email || "",
+    hotline: sanitizeHotline(row.hotline),
+    email: sanitizeEmail(row.email),
     address: row.address || "",
     facebookUrl: row.facebookUrl || "",
     youtubeUrl: row.youtubeUrl || "",

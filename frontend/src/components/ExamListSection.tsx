@@ -67,7 +67,7 @@ function ExamCard({
   });
   const loginHref = `/login?redirect=${encodeURIComponent(examPublicPath(exam))}`;
 
-  let badge = isDemo ? "Miễn phí" : exam.level || "Chính thức";
+  let badge = isDemo ? "Đề dùng thử miễn phí" : exam.level || "Chính thức";
   if (access.mode === "trial") badge = `Thi thử ${exam.level || ""}`.trim();
   if (access.mode === "full" && exam.level && !isDemo) badge = `Đã mở ${exam.level}`;
 
@@ -285,7 +285,7 @@ export function ExamListSection({
           {(
             [
               { id: "all" as const, label: "Tất cả", count: activeExams.length },
-              { id: "demo" as const, label: "Miễn phí", count: demoCount },
+              { id: "demo" as const, label: "Đề dùng thử", count: demoCount },
               { id: "official" as const, label: "Chính thức", count: officialCount },
             ] as const
           ).map((tab) => {

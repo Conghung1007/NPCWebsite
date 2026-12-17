@@ -92,7 +92,7 @@ function ExamCard({
   });
   const loginHref = `/login?redirect=${encodeURIComponent(examPublicPath(exam))}`;
 
-  let badge = isDemo ? "Miễn phí" : exam.level || "Chính thức";
+  let badge = isDemo ? "Đề dùng thử miễn phí" : exam.level || "Chính thức";
   if (access.mode === "trial") badge = `Thi thử ${exam.level || ""}`.trim();
   if (access.mode === "full" && exam.level && !isDemo) badge = `Đã mở ${exam.level}`;
 
