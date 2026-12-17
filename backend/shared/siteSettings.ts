@@ -14,8 +14,16 @@ export const siteSettingsInputSchema = z.object({
   logoUrl: z.string().max(500).optional().default(""),
   logoFooterUrl: z.string().max(500).optional().default(""),
   faviconUrl: z.string().max(500).optional().default(""),
-  privacyUrl: z.string().max(500).optional().default(""),
-  termsUrl: z.string().max(500).optional().default(""),
+  privacyUrl: z
+    .string()
+    .max(500)
+    .optional()
+    .default("/chinh-sach-bao-mat"),
+  termsUrl: z
+    .string()
+    .max(500)
+    .optional()
+    .default("/dieu-khoan-dich-vu"),
   popupEnabled: z.boolean().optional().default(false),
   popupTitle: z.string().max(200).optional().default(""),
   popupBody: z.string().max(2000).optional().default(""),
@@ -50,8 +58,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsInput = {
   logoUrl: "",
   logoFooterUrl: "",
   faviconUrl: "",
-  privacyUrl: "",
-  termsUrl: "",
+  privacyUrl: "/chinh-sach-bao-mat",
+  termsUrl: "/dieu-khoan-dich-vu",
   popupEnabled: false,
   popupTitle: "",
   popupBody: "",

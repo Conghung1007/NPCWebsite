@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TNJS } from "@/lib/tnjsTheme";
-import { usePortal } from "@/contexts/PortalContext";
-import { useSiteSettings } from "@/hooks/useSiteSettings";
+import { LEGAL_PATHS } from "@/lib/legalEntity";
+import { Link } from "wouter";
 
 export type CheckoutStep = "cart" | "info" | "pay" | "done";
 
@@ -35,8 +35,6 @@ export function CheckoutFlowShell({
   showSteps?: boolean;
   showTrust?: boolean;
 }) {
-  const { portal } = usePortal();
-  const { data: settings } = useSiteSettings(portal);
   const current = stepIndex(step);
   const maxW =
     maxWidth === "lg"
@@ -134,33 +132,41 @@ export function CheckoutFlowShell({
             <p className="text-xs leading-relaxed text-neutral-500 sm:text-sm">
               Thanh toán qua chuyển khoản ngân hàng (VietQR). Số tiền và nội dung
               chuyển khoản phải khớp đơn — hệ thống tự xác nhận khi tiền vào tài
-              khoản. Thông tin liên hệ chỉ dùng để xử lý đơn và hỗ trợ theo{" "}
-              {settings?.privacyUrl ? (
-                <a
-                  href={settings.privacyUrl}
-                  className="underline underline-offset-2 hover:text-neutral-800"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  chính sách bảo mật
-                </a>
-              ) : (
-                "chính sách bảo mật"
-              )}
-              {settings?.termsUrl ? (
-                <>
-                  {" "}
-                  và{" "}
-                  <a
-                    href={settings.termsUrl}
-                    className="underline underline-offset-2 hover:text-neutral-800"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    điều khoản dịch vụ
-                  </a>
-                </>
-              ) : null}
+              khoản. Xem{" "}
+              <Link
+                href={LEGAL_PATHS.buyGuide}
+                className="underline underline-offset-2 hover:text-neutral-800"
+              >
+                hướng dẫn mua hàng
+              </Link>
+              ,{" "}
+              <Link
+                href={LEGAL_PATHS.payment}
+                className="underline underline-offset-2 hover:text-neutral-800"
+              >
+                chính sách thanh toán
+              </Link>
+              ,{" "}
+              <Link
+                href={LEGAL_PATHS.refund}
+                className="underline underline-offset-2 hover:text-neutral-800"
+              >
+                chính sách hoàn tiền
+              </Link>
+              ,{" "}
+              <Link
+                href={LEGAL_PATHS.terms}
+                className="underline underline-offset-2 hover:text-neutral-800"
+              >
+                điều khoản dịch vụ
+              </Link>{" "}
+              và{" "}
+              <Link
+                href={LEGAL_PATHS.privacy}
+                className="underline underline-offset-2 hover:text-neutral-800"
+              >
+                chính sách bảo mật
+              </Link>
               .
             </p>
             <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-neutral-500 sm:justify-start sm:text-xs">

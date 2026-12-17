@@ -40,6 +40,7 @@ const ExamAttemptsPage = lazy(() => import("@/pages/exam-attempts"));
 const CertificatePage = lazy(() => import("@/pages/certificate"));
 const ProfilePage = lazy(() => import("@/pages/profile"));
 const CpanelPage = lazy(() => import("@/pages/cpanel"));
+const LegalDocumentPage = lazy(() => import("@/pages/legal-document"));
 const CompanyRedirect = lazy(() => import("@/pages/company-redirect"));
 const BlockStaticPage = lazy(() =>
   import("@/components/BlockStaticPage").then((m) => ({
@@ -223,6 +224,40 @@ function Router() {
           <Route
             path="/cpanel/:tab"
             component={({ params }) => <CpanelPage tab={params.tab} />}
+          />
+          <Route
+            path="/dieu-khoan-dich-vu"
+            component={() => <LegalDocumentPage slug="dieu-khoan-dich-vu" />}
+          />
+          <Route
+            path="/chinh-sach-bao-mat"
+            component={() => <LegalDocumentPage slug="chinh-sach-bao-mat" />}
+          />
+          <Route
+            path="/huong-dan-mua-hang"
+            component={() => <LegalDocumentPage slug="huong-dan-mua-hang" />}
+          />
+          <Route
+            path="/chinh-sach-thanh-toan"
+            component={() => <LegalDocumentPage slug="chinh-sach-thanh-toan" />}
+          />
+          <Route
+            path="/chinh-sach-cung-cap-dich-vu"
+            component={() => (
+              <LegalDocumentPage slug="chinh-sach-cung-cap-dich-vu" />
+            )}
+          />
+          <Route
+            path="/chinh-sach-hoan-tien"
+            component={() => <LegalDocumentPage slug="chinh-sach-hoan-tien" />}
+          />
+          <Route
+            path="/giai-quyet-khieu-nai"
+            component={() => <LegalDocumentPage slug="giai-quyet-khieu-nai" />}
+          />
+          <Route
+            path="/gioi-thieu"
+            component={() => <LegalDocumentPage slug="gioi-thieu" />}
           />
           <Route path="/:slug" component={DynamicBlockPage} />
           <Route component={NotFound} />

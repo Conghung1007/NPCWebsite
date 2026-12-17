@@ -436,7 +436,9 @@ export function ExamPackageAdmin() {
       getPackageSaleInfo({
         priceVnd: form.priceVnd,
         compareAtPriceVnd: form.compareAtPriceVnd,
-      }),
+      },
+      { showCompareAt: true },
+      ),
     [form.priceVnd, form.compareAtPriceVnd],
   );
 
@@ -745,7 +747,9 @@ export function ExamPackageAdmin() {
                       </td>
                       <td className="px-4 py-3">
                         {(() => {
-                          const sale = getPackageSaleInfo(p);
+                          const sale = getPackageSaleInfo(p, {
+                            showCompareAt: true,
+                          });
                           return sale.onSale ? (
                             <div className="space-y-0.5">
                               <div className="flex items-center gap-1.5">

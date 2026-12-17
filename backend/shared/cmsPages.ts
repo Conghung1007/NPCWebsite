@@ -62,6 +62,13 @@ export const RESERVED_CMS_SLUGS = new Set([
   "dich-vu",
   "luyen-thi",
   "gioi-thieu",
+  "dieu-khoan-dich-vu",
+  "chinh-sach-bao-mat",
+  "huong-dan-mua-hang",
+  "chinh-sach-thanh-toan",
+  "chinh-sach-cung-cap-dich-vu",
+  "chinh-sach-hoan-tien",
+  "giai-quyet-khieu-nai",
 ]);
 
 export function normalizeCmsSlug(raw: string): string {

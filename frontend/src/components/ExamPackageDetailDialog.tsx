@@ -57,8 +57,11 @@ function examAccessLabel(
   exam: PackageExamRow,
   opts: { ownsPackage: boolean; isAuthenticated: boolean },
 ): { kind: "open" | "trial" | "locked"; label: string } {
-  if (opts.ownsPackage || exam.isDemo) {
-    return { kind: "open", label: exam.isDemo ? "Miễn phí" : "Làm bài" };
+  if (opts.ownsPackage) {
+    return { kind: "open", label: "Làm bài" };
+  }
+  if (exam.isDemo) {
+    return { kind: "open", label: "Miễn phí" };
   }
   if (exam.isLevelTrial) {
     return {
@@ -66,7 +69,7 @@ function examAccessLabel(
       label: opts.isAuthenticated ? "Thi thử" : "Thi thử (cần đăng nhập)",
     };
   }
-  return { kind: "locked", label: "Trong gói" };
+  return { kind: "locked", label: "Mở khóa sau khi mua gói" };
 }
 
 export function ExamPackageDetailDialog({
@@ -214,7 +217,7 @@ export function ExamPackageDetailDialog({
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-xs font-semibold text-neutral-500 whitespace-nowrap">
                     <Lock className="h-3.5 w-3.5" />
-                    Trong gói
+                    Mở khóa sau mua
                   </span>
                 );
 
@@ -245,7 +248,9 @@ export function ExamPackageDetailDialog({
                         ) : null}
                         {!exam.isDemo && !exam.isLevelTrial ? (
                           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-600">
-                            Trong gói
+                            {ownsPackage
+                              ? "Thuộc gói"
+                              : "Mở khóa sau khi mua gói"}
                           </span>
                         ) : null}
                         <span className="sm:hidden">{accessChip}</span>

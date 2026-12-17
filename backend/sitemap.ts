@@ -69,6 +69,14 @@ const EXTRA_STATIC_PATHS: Array<{ path: string; priority: string; changefreq: st
   { path: toPublicPortalPath("dichvu", "/contact"), priority: "0.6", changefreq: "monthly" },
   { path: toPublicPortalPath("luyenthi", "/contact"), priority: "0.6", changefreq: "monthly" },
   { path: toPublicPortalPath("luyenthi", "/online-exam"), priority: "0.7", changefreq: "weekly" },
+  { path: "/gioi-thieu", priority: "0.8", changefreq: "monthly" },
+  { path: "/dieu-khoan-dich-vu", priority: "0.6", changefreq: "yearly" },
+  { path: "/chinh-sach-bao-mat", priority: "0.6", changefreq: "yearly" },
+  { path: "/huong-dan-mua-hang", priority: "0.7", changefreq: "monthly" },
+  { path: "/chinh-sach-thanh-toan", priority: "0.6", changefreq: "yearly" },
+  { path: "/chinh-sach-cung-cap-dich-vu", priority: "0.6", changefreq: "yearly" },
+  { path: "/chinh-sach-hoan-tien", priority: "0.6", changefreq: "yearly" },
+  { path: "/giai-quyet-khieu-nai", priority: "0.6", changefreq: "yearly" },
 ];
 
 export async function buildSitemapEntries(): Promise<SitemapEntry[]> {

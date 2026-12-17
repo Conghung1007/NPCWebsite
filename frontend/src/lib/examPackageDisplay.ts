@@ -16,12 +16,19 @@ export type PackageSaleInfo = {
   discountPercent: number;
 };
 
+/**
+ * Public storefront: only show strikethrough when `showCompareAt` is true
+ * AND a dated promo is configured. Until sale window fields exist, keep
+ * public pages on the final payable price only (TMĐT disclosure).
+ */
 export function getPackageSaleInfo(
   pkg: Pick<PackageCountFields, "priceVnd" | "compareAtPriceVnd">,
+  opts?: { showCompareAt?: boolean },
 ): PackageSaleInfo {
   const salePriceVnd = Math.max(0, Math.floor(pkg.priceVnd) || 0);
   const compareAt = pkg.compareAtPriceVnd;
   if (
+    opts?.showCompareAt &&
     typeof compareAt === "number" &&
     compareAt > salePriceVnd &&
     salePriceVnd > 0

@@ -264,7 +264,19 @@ export function ContactForm({
                   </FormControl>
                   <div className="space-y-1 leading-none">
                     <FormLabel className="text-sm text-white">
-                      Tôi đồng ý với điều khoản sử dụng và chính sách bảo mật của Trí Nhân Academy
+                      Tôi đồng ý để CÔNG TY TNHH THƯƠNG MẠI N &amp; P liên hệ tư
+                      vấn qua số điện thoại/email tôi cung cấp và xử lý thông tin
+                      theo{" "}
+                      <a
+                        href="/chinh-sach-bao-mat"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline underline-offset-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        Chính sách bảo mật thông tin cá nhân
+                      </a>
+                      .
                     </FormLabel>
                     <FormMessage />
                   </div>
@@ -390,7 +402,18 @@ export function ContactForm({
                 </FormControl>
                 <div className="space-y-1 leading-none">
                   <FormLabel className="text-sm text-muted-foreground">
-                    Tôi đồng ý với điều khoản sử dụng và chính sách bảo mật của Trí Nhân Academy
+                    Tôi đồng ý để CÔNG TY TNHH THƯƠNG MẠI N &amp; P liên hệ tư vấn
+                    qua số điện thoại/email tôi cung cấp và xử lý thông tin theo{" "}
+                    <a
+                      href="/chinh-sach-bao-mat"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-foreground underline underline-offset-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Chính sách bảo mật thông tin cá nhân
+                    </a>
+                    .
                   </FormLabel>
                   <FormMessage />
                 </div>

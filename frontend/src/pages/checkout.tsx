@@ -19,9 +19,8 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckoutFlowShell } from "@/components/CheckoutFlowShell";
-import { usePortal } from "@/contexts/PortalContext";
-import { useSiteSettings } from "@/hooks/useSiteSettings";
 import { TNJS } from "@/lib/tnjsTheme";
+import { LEGAL_PATHS } from "@/lib/legalEntity";
 import { Lock, QrCode, UserRound } from "lucide-react";
 
 const CHECKOUT_REDIRECT = "/checkout";
@@ -40,8 +39,6 @@ export default function CheckoutPage() {
   const queryClient = useQueryClient();
   const { cart, isLoading } = useCart();
   const { user, isAuthenticated } = useAuth();
-  const { portal } = usePortal();
-  const { data: settings } = useSiteSettings(portal);
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [agreePolicy, setAgreePolicy] = useState(false);
@@ -331,47 +328,72 @@ export default function CheckoutPage() {
             />
           </div>
 
-          <div className="flex items-start gap-3 rounded-xl border border-neutral-100 bg-neutral-50/60 px-3 py-3">
-            <Checkbox
-              id="agreePolicy"
-              checked={agreePolicy}
-              onCheckedChange={(v) => setAgreePolicy(v === true)}
-              className="mt-0.5"
-            />
-            <label
-              htmlFor="agreePolicy"
-              className="text-sm leading-relaxed text-neutral-700"
-            >
-              Tôi xác nhận thông tin trên là chính xác và đồng ý với{" "}
-              {settings?.termsUrl ? (
-                <a
-                  href={settings.termsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+          <div className="rounded-xl border border-neutral-100 bg-neutral-50/60 px-3 py-3 text-sm leading-relaxed text-neutral-700">
+            <p className="mb-3">
+              Xem trước khi thanh toán:{" "}
+              <Link
+                href={LEGAL_PATHS.buyGuide}
+                className="font-medium underline underline-offset-2"
+                style={{ color: TNJS.greenDeep }}
+              >
+                Hướng dẫn mua hàng
+              </Link>
+              {" · "}
+              <Link
+                href={LEGAL_PATHS.payment}
+                className="font-medium underline underline-offset-2"
+                style={{ color: TNJS.greenDeep }}
+              >
+                Chính sách thanh toán
+              </Link>
+              {" · "}
+              <Link
+                href={LEGAL_PATHS.refund}
+                className="font-medium underline underline-offset-2"
+                style={{ color: TNJS.greenDeep }}
+              >
+                Chính sách hoàn tiền
+              </Link>
+            </p>
+            <div className="flex items-start gap-3">
+              <Checkbox
+                id="agreePolicy"
+                checked={agreePolicy}
+                onCheckedChange={(v) => setAgreePolicy(v === true)}
+                className="mt-0.5"
+              />
+              <label
+                htmlFor="agreePolicy"
+                className="text-sm leading-relaxed text-neutral-700"
+              >
+                Bằng việc bấm thanh toán, bạn xác nhận đã kiểm tra đúng gói/lớp,
+                tài khoản nhận dịch vụ và tổng số tiền, đồng thời đồng ý với{" "}
+                <Link
+                  href={LEGAL_PATHS.terms}
                   className="font-medium underline underline-offset-2"
                   style={{ color: TNJS.greenDeep }}
                 >
-                  điều khoản dịch vụ
-                </a>
-              ) : (
-                "điều khoản dịch vụ"
-              )}{" "}
-              và{" "}
-              {settings?.privacyUrl ? (
-                <a
-                  href={settings.privacyUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  Điều khoản dịch vụ
+                </Link>
+                ,{" "}
+                <Link
+                  href={LEGAL_PATHS.payment}
                   className="font-medium underline underline-offset-2"
                   style={{ color: TNJS.greenDeep }}
                 >
-                  chính sách bảo mật
-                </a>
-              ) : (
-                "chính sách bảo mật"
-              )}
-              . Dữ liệu cá nhân chỉ dùng để xử lý đơn và hỗ trợ.
-            </label>
+                  Chính sách thanh toán
+                </Link>{" "}
+                và{" "}
+                <Link
+                  href={LEGAL_PATHS.refund}
+                  className="font-medium underline underline-offset-2"
+                  style={{ color: TNJS.greenDeep }}
+                >
+                  Chính sách đổi trả, hoàn tiền
+                </Link>
+                .
+              </label>
+            </div>
           </div>
 
           <Button
@@ -385,7 +407,8 @@ export default function CheckoutPage() {
           </Button>
           <p className="text-center text-[11px] leading-relaxed text-neutral-500">
             Bằng việc tạo đơn, bạn chưa bị trừ tiền — chỉ thanh toán khi bạn
-            chủ động chuyển khoản qua QR.
+            chủ động chuyển khoản qua QR. Tổng tiền cuối cùng đã hiển thị ở cột
+            đơn hàng.
           </p>
         </form>
       </div>

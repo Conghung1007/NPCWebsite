@@ -53,9 +53,11 @@ function formatVnd(n: number) {
 function PackageCardPrice({
   pkg,
   active,
+  comingSoon = false,
 }: {
   pkg: StorePackage;
   active: boolean;
+  comingSoon?: boolean;
 }) {
   const sale = getPackageSaleInfo(pkg);
 
@@ -63,6 +65,14 @@ function PackageCardPrice({
     return (
       <p className="mb-3 text-center text-sm font-bold" style={{ color: TNJS.green }}>
         Đã có quyền thi đầy đủ
+      </p>
+    );
+  }
+
+  if (comingSoon) {
+    return (
+      <p className="mb-3 text-center text-sm font-semibold text-neutral-500">
+        Sắp ra mắt
       </p>
     );
   }
@@ -382,7 +392,11 @@ export function ExamPackagesSection({
 
                 {/* Giá + CTA cam */}
                 <div className="border-t border-black/5 bg-white px-4 py-4">
-                  <PackageCardPrice pkg={pkg} active={!!active} />
+                  <PackageCardPrice
+                    pkg={pkg}
+                    active={!!active}
+                    comingSoon={comingSoon}
+                  />
                   <span
                     className={cn(
                       "inline-flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-2.5 text-sm font-bold uppercase tracking-wide text-white transition-colors whitespace-normal text-center leading-snug",
@@ -424,7 +438,7 @@ export function ExamPackagesSection({
         onOpenChange={(open) => {
           if (!open) setDetailPkg(null);
         }}
-        ownsPackage={detailActive}
+        ownsPackage={!!detailActive}
         pending={!!detailPending}
         inCart={detailInCart}
         isAuthenticated={isAuthenticated}
@@ -434,10 +448,44 @@ export function ExamPackagesSection({
         }}
       />
 
+      {sorted.length > 0 ? (
+        <div
+          className={cn(
+            "mt-8 rounded-xl border px-4 py-3 text-sm leading-relaxed",
+            titleVariant === "onLight"
+              ? "border-emerald-200 bg-white/90 text-neutral-700"
+              : "border-white/25 bg-white/10 text-white/90",
+          )}
+        >
+          <p className="font-semibold">Điều kiện sử dụng gói đề</p>
+          <p className="mt-1.5 opacity-90">
+            Giá hiển thị là giá cuối cùng, đã gồm thuế và phí (nếu có). Gói đề
+            được kích hoạt tự động vào tài khoản của bạn sau khi thanh toán
+            thành công, thời hạn sử dụng 12 tháng kể từ ngày kích hoạt, làm lại
+            không giới hạn số lần trong thời hạn. Mỗi gói chỉ dùng trên một tài
+            khoản cá nhân, không chia sẻ/chuyển nhượng. Gói đề là tài liệu luyện
+            tập theo định dạng JLPT, không phải đề thi chính thức và không cam
+            kết kết quả đậu. Điều kiện hoàn tiền xem tại{" "}
+            <Link
+              href="/chinh-sach-hoan-tien"
+              className={cn(
+                "font-semibold underline underline-offset-2",
+                titleVariant === "onLight"
+                  ? "text-emerald-800"
+                  : "text-white",
+              )}
+            >
+              Chính sách đổi trả và hoàn tiền
+            </Link>
+            .
+          </p>
+        </div>
+      ) : null}
+
       {!hideCartLink && sorted.length > 0 ? (
         <p
           className={cn(
-            "mt-8 text-center text-sm",
+            "mt-6 text-center text-sm",
             titleVariant === "onLight" ? "text-neutral-600" : "text-white/80",
           )}
         >

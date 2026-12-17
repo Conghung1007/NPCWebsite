@@ -241,6 +241,14 @@ export const SHARED_PATH_PREFIXES = [
   "/create-exam",
   "/edit-exam",
   "/manage",
+  "/dieu-khoan-dich-vu",
+  "/chinh-sach-bao-mat",
+  "/huong-dan-mua-hang",
+  "/chinh-sach-thanh-toan",
+  "/chinh-sach-cung-cap-dich-vu",
+  "/chinh-sach-hoan-tien",
+  "/giai-quyet-khieu-nai",
+  "/gioi-thieu",
 ];
 
 function pathMatchesPrefix(pathname: string, prefix: string): boolean {

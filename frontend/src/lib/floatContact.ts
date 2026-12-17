@@ -17,7 +17,7 @@ export type FloatWidgetKey = (typeof FLOAT_WIDGET_KEYS)[number];
 
 /** Brand defaults (same contacts as tnjs.vn) when Cpanel fields are still empty. */
 export const DEFAULT_FLOAT_HOTLINE = "0964 885 053";
-export const DEFAULT_FLOAT_CALL = "028 6274 9261";
+export const DEFAULT_FLOAT_CALL = "0964 885 053";
 export const DEFAULT_FLOAT_ZALO = "https://zalo.me/0964885053";
 export const DEFAULT_FLOAT_MESSENGER = "https://m.me/NgoaiNguTriNhan";
 export const DEFAULT_FLOAT_FACEBOOK = "https://www.facebook.com/NgoaiNguTriNhan/";

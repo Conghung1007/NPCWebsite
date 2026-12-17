@@ -613,7 +613,27 @@ export default function Register() {
             htmlFor="agreeToTerms"
             className="cursor-pointer text-xs leading-snug font-normal text-neutral-600"
           >
-            Tôi đồng ý với điều khoản dịch vụ và chính sách bảo mật của Trí Nhân Academy *
+            Tôi đã đọc và đồng ý với{" "}
+            <a
+              href="/dieu-khoan-dich-vu"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-emerald-700 underline underline-offset-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Điều khoản dịch vụ
+            </a>{" "}
+            và{" "}
+            <a
+              href="/chinh-sach-bao-mat"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-emerald-700 underline underline-offset-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Chính sách bảo mật thông tin cá nhân
+            </a>{" "}
+            của Trí Nhân Academy *
           </Label>
         </div>
         {form.formState.errors.agreeToTerms ? (
