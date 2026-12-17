@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { LegalMarkdown } from "@/components/LegalMarkdown";
-import { LEGAL_ENTITY } from "@/lib/legalEntity";
+import { resolveLegalEntity } from "@/lib/legalEntity";
 import {
   FOOTER_LEGAL_LINKS,
   FOOTER_SUPPORT_LINKS,
@@ -11,10 +11,13 @@ import { TNJS } from "@/lib/tnjsTheme";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import NotFound from "@/pages/not-found";
+import { useSiteSettings } from "@/hooks/useSiteSettings";
 
 export default function LegalDocumentPage({ slug }: { slug: string }) {
   const meta = getLegalPage(slug);
   const body = getLegalBody(slug);
+  const { data: groupSettings } = useSiteSettings("group");
+  const entity = resolveLegalEntity(groupSettings);
 
   if (!meta || !body) {
     return <NotFound />;
@@ -54,8 +57,8 @@ export default function LegalDocumentPage({ slug }: { slug: string }) {
         <article className="rounded-2xl border border-neutral-200/80 bg-white p-5 shadow-sm sm:p-8 print:border-0 print:p-0 print:shadow-none">
           <LegalMarkdown source={body} />
           <p className="mt-8 border-t border-neutral-100 pt-4 text-xs text-neutral-500">
-            {LEGAL_ENTITY.companyName} · MST {LEGAL_ENTITY.taxCode} ·{" "}
-            {LEGAL_ENTITY.phone} · {LEGAL_ENTITY.email}
+            {entity.companyName} · MST {entity.taxCode} · {entity.phone} ·{" "}
+            {entity.email}
           </p>
         </article>
 

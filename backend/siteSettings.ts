@@ -15,6 +15,10 @@ export function ensureFloatWidgetColumns(): Promise<void> {
   if (!floatColumnsReady) {
     floatColumnsReady = (async () => {
       const alters = [
+        `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_name text NOT NULL DEFAULT ''`,
+        `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS tax_code text NOT NULL DEFAULT ''`,
+        `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS representative text NOT NULL DEFAULT ''`,
+        `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS support_hours text NOT NULL DEFAULT ''`,
         `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS float_widgets_enabled boolean NOT NULL DEFAULT true`,
         `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS float_cta_enabled boolean NOT NULL DEFAULT true`,
         `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS float_cta_label text NOT NULL DEFAULT 'Tư vấn miễn phí'`,
@@ -76,6 +80,10 @@ function sanitizeEmail(raw: string | null | undefined): string {
 function rowToInput(row: SiteSetting): SiteSettingsInput {
   return {
     siteName: row.siteName || "",
+    companyName: row.companyName || "",
+    taxCode: row.taxCode || "",
+    representative: row.representative || "",
+    supportHours: row.supportHours || "",
     hotline: sanitizeHotline(row.hotline),
     email: sanitizeEmail(row.email),
     address: row.address || "",
@@ -162,6 +170,10 @@ export async function upsertSiteSettings(
 
   const values = {
     siteName: parsed.siteName || "",
+    companyName: parsed.companyName || "",
+    taxCode: parsed.taxCode || "",
+    representative: parsed.representative || "",
+    supportHours: parsed.supportHours || "",
     hotline: parsed.hotline || "",
     email: parsed.email || "",
     address: parsed.address || "",

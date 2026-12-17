@@ -22,6 +22,7 @@ import {
   DEFAULT_FLOAT_MESSENGER,
   DEFAULT_FLOAT_ZALO,
   pickFloatWidgetFields,
+  pickLegalEntitySiteFields,
   resolveFloatLinks,
 } from "@/lib/floatContact";
 import { apiFetch } from "@/lib/queryClient";
@@ -95,8 +96,9 @@ export function FloatingContactAdmin() {
     const latest = (res.ok ? await res.json() : data) as SiteSettingsInput;
     const payload: SiteSettingsInput = {
       ...latest,
+      ...pickLegalEntitySiteFields(latest),
       ...pickFloatWidgetFields(nextForm),
-      hotline: nextForm.hotline || "",
+      hotline: nextForm.hotline || latest.hotline || "",
       zaloUrl: nextForm.zaloUrl || "",
       facebookUrl: nextForm.facebookUrl || "",
     };

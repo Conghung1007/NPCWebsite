@@ -179,6 +179,11 @@ export const siteSettings = pgTable(
     id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
     portal: text("portal").notNull().default("group"),
     siteName: text("site_name").notNull().default(""),
+    /** TMĐT / footer pháp nhân — editable in Cpanel → Thông tin liên hệ */
+    companyName: text("company_name").notNull().default(""),
+    taxCode: text("tax_code").notNull().default(""),
+    representative: text("representative").notNull().default(""),
+    supportHours: text("support_hours").notNull().default(""),
     hotline: text("hotline").notNull().default(""),
     email: text("email").notNull().default(""),
     address: text("address").notNull().default(""),

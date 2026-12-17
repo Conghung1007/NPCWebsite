@@ -3,6 +3,10 @@ import type { PortalId } from "./portal";
 
 export const siteSettingsInputSchema = z.object({
   siteName: z.string().max(200).optional().default(""),
+  companyName: z.string().max(300).optional().default(""),
+  taxCode: z.string().max(50).optional().default(""),
+  representative: z.string().max(120).optional().default(""),
+  supportHours: z.string().max(200).optional().default(""),
   hotline: z.string().max(50).optional().default(""),
   email: z.string().max(120).optional().default(""),
   address: z.string().max(500).optional().default(""),
@@ -47,6 +51,10 @@ export type PublicSiteSettings = SiteSettingsInput & { portal: PortalId };
 
 export const DEFAULT_SITE_SETTINGS: SiteSettingsInput = {
   siteName: "Trí Nhân Academy",
+  companyName: "CÔNG TY TNHH THƯƠNG MẠI N & P",
+  taxCode: "0314484288",
+  representative: "Phan Thế Tài",
+  supportHours: "08:00–20:00, thứ Hai–thứ Bảy",
   hotline: "0964 885 053",
   email: "info@np-company.vn",
   address:

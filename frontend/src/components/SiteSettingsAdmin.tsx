@@ -98,8 +98,8 @@ export function SiteSettingsAdmin() {
             {PORTAL_META[portal]?.label || PORTAL_META[portal]?.brand || portal}
           </strong>
           <span className="block sm:inline sm:before:content-['·_'] mt-0.5 sm:mt-0 text-xs">
-            Hotline, email, địa chỉ, Facebook, Zalo và nút nổi → tab Thông tin
-            liên hệ
+            Pháp nhân, hotline, email, địa chỉ, Facebook, Zalo và nút nổi → tab
+            Thông tin liên hệ
           </span>
         </p>
         <Button
@@ -122,9 +122,8 @@ export function SiteSettingsAdmin() {
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          Hotline / email / địa chỉ chỉnh trong{" "}
-          <strong>Thông tin liên hệ</strong> (danh sách văn phòng, hotline,
-          email).
+          Pháp nhân / footer, hotline, email, địa chỉ chỉnh trong{" "}
+          <strong>Thông tin liên hệ</strong>.
         </p>
       </section>
 

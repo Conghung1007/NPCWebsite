@@ -56,6 +56,18 @@ async function main() {
       )
     `);
     await client.query(`
+      ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_name text NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS tax_code text NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS representative text NOT NULL DEFAULT ''
+    `);
+    await client.query(`
+      ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS support_hours text NOT NULL DEFAULT ''
+    `);
+    await client.query(`
       ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS float_widgets_enabled boolean NOT NULL DEFAULT true
     `);
     await client.query(`

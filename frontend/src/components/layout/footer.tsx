@@ -23,7 +23,7 @@ import {
 import { TNJS } from "@/lib/tnjsTheme";
 import { TriNhanBrand } from "@/components/TriNhanBrand";
 import { useHiddenCmsPages, useCmsPageLabels } from "@/hooks/useCmsPages";
-import { LEGAL_ENTITY } from "@/lib/legalEntity";
+import { resolveLegalEntity } from "@/lib/legalEntity";
 import {
   FOOTER_LEGAL_LINKS,
   FOOTER_SUPPORT_LINKS,
@@ -143,13 +143,14 @@ export function Footer() {
     portal,
   );
 
+  const entity = resolveLegalEntity(groupSettings);
   const facebookHref =
     groupSettings?.facebookUrl?.trim() ||
     settings?.facebookUrl?.trim() ||
     "";
   const phoneHref =
-    formatTelHref(LEGAL_ENTITY.phone) ||
-    `tel:+84${LEGAL_ENTITY.phoneTel.slice(1)}`;
+    formatTelHref(entity.phone) ||
+    `tel:+84${entity.phoneTel.slice(1)}`;
 
   return (
     <footer
@@ -166,8 +167,8 @@ export function Footer() {
               subtitle={portal === "group" ? undefined : meta.label}
             />
             <p className="mt-3 text-sm leading-relaxed text-white/55 md:whitespace-nowrap">
-              {meta.tagline}. Website do {LEGAL_ENTITY.companyName} sở hữu và
-              vận hành.
+              {meta.tagline}. Website do {entity.companyName} sở hữu và vận
+              hành.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2.5">
@@ -238,17 +239,13 @@ export function Footer() {
               <ContactItem icon={<Building2 className="h-4 w-4" />}>
                 <p className={contactLabel}>
                   Tên công ty:{" "}
-                  <span className={contactValue}>
-                    {LEGAL_ENTITY.companyName}
-                  </span>
+                  <span className={contactValue}>{entity.companyName}</span>
                 </p>
               </ContactItem>
               <ContactItem icon={<User className="h-4 w-4" />}>
                 <p className={contactLabel}>
                   Người đại diện:{" "}
-                  <span className={contactValue}>
-                    {LEGAL_ENTITY.representative}
-                  </span>
+                  <span className={contactValue}>{entity.representative}</span>
                 </p>
               </ContactItem>
               <ContactItem icon={<Phone className="h-4 w-4" />}>
@@ -258,7 +255,7 @@ export function Footer() {
                     href={phoneHref}
                     className={`${contactValue} transition-colors hover:text-white`}
                   >
-                    {LEGAL_ENTITY.phone}
+                    {entity.phone}
                   </a>
                 </p>
               </ContactItem>
@@ -266,31 +263,29 @@ export function Footer() {
                 <p className={`${contactLabel} break-all`}>
                   Email:{" "}
                   <a
-                    href={`mailto:${LEGAL_ENTITY.email}`}
+                    href={`mailto:${entity.email}`}
                     className={`${contactValue} transition-colors hover:text-white`}
                   >
-                    {LEGAL_ENTITY.email}
+                    {entity.email}
                   </a>
                 </p>
               </ContactItem>
               <ContactItem icon={<Clock className="h-4 w-4" />}>
                 <p className={contactLabel}>
                   Giờ hỗ trợ:{" "}
-                  <span className={contactValue}>
-                    {LEGAL_ENTITY.supportHours}
-                  </span>
+                  <span className={contactValue}>{entity.supportHours}</span>
                 </p>
               </ContactItem>
               <ContactItem icon={<MapPin className="h-4 w-4" />}>
                 <p className={contactLabel}>
                   Địa chỉ:{" "}
-                  <span className={contactValue}>{LEGAL_ENTITY.address}</span>
+                  <span className={contactValue}>{entity.address}</span>
                 </p>
               </ContactItem>
               <ContactItem icon={<Hash className="h-4 w-4" />}>
                 <p className={contactLabel}>
                   Mã số thuế:{" "}
-                  <span className={contactValue}>{LEGAL_ENTITY.taxCode}</span>
+                  <span className={contactValue}>{entity.taxCode}</span>
                 </p>
               </ContactItem>
             </ul>
@@ -301,7 +296,7 @@ export function Footer() {
       <div style={{ backgroundColor: TNJS.orange }}>
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-4 text-center sm:px-6 md:flex-row md:text-left lg:px-8">
           <p className="text-sm font-medium text-white/95">
-            © {new Date().getFullYear()} {LEGAL_ENTITY.companyName}. Bảo lưu mọi
+            © {new Date().getFullYear()} {entity.companyName}. Bảo lưu mọi
             quyền.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-sm text-white/90">

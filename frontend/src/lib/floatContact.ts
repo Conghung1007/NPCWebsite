@@ -53,6 +53,10 @@ export function pickFloatWidgetFields(
  * must not overwrite these when saving.
  */
 export const CONTACT_OWNED_SITE_KEYS = [
+  "companyName",
+  "taxCode",
+  "representative",
+  "supportHours",
   "hotline",
   "email",
   "address",
@@ -68,12 +72,44 @@ export function pickContactOwnedSiteFields(
 ): Pick<SiteSettingsInput, ContactOwnedSiteKey> {
   const s = source || {};
   return {
+    companyName: s.companyName || "",
+    taxCode: s.taxCode || "",
+    representative: s.representative || "",
+    supportHours: s.supportHours || "",
     hotline: s.hotline || "",
     email: s.email || "",
     address: s.address || "",
     facebookUrl: s.facebookUrl || "",
     zaloUrl: s.zaloUrl || "",
     ...pickFloatWidgetFields(s),
+  };
+}
+
+/** Keys for Cpanel → Pháp nhân / footer (group hub). */
+export const LEGAL_ENTITY_SITE_KEYS = [
+  "companyName",
+  "taxCode",
+  "representative",
+  "supportHours",
+  "hotline",
+  "email",
+  "address",
+] as const satisfies ReadonlyArray<keyof SiteSettingsInput>;
+
+export type LegalEntitySiteKey = (typeof LEGAL_ENTITY_SITE_KEYS)[number];
+
+export function pickLegalEntitySiteFields(
+  source: Partial<SiteSettingsInput> | null | undefined,
+): Pick<SiteSettingsInput, LegalEntitySiteKey> {
+  const s = source || {};
+  return {
+    companyName: s.companyName || "",
+    taxCode: s.taxCode || "",
+    representative: s.representative || "",
+    supportHours: s.supportHours || "",
+    hotline: s.hotline || "",
+    email: s.email || "",
+    address: s.address || "",
   };
 }
 

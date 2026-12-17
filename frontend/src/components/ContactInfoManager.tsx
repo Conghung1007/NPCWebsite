@@ -23,6 +23,7 @@ import {
   resolveOfficeMapEmbed,
 } from "@/lib/googleMapsEmbed";
 import { FloatingContactAdmin } from "@/components/FloatingContactAdmin";
+import { LegalEntityAdmin } from "@/components/LegalEntityAdmin";
 
 export function ContactInfoManager() {
   const { toast } = useToast();
@@ -240,6 +241,7 @@ export function ContactInfoManager() {
 
   return (
     <div className="space-y-6">
+      <LegalEntityAdmin />
       <FloatingContactAdmin />
       <Card>
         <CardHeader>
@@ -250,8 +252,8 @@ export function ContactInfoManager() {
                 Quản lý thông tin liên hệ
               </CardTitle>
               <CardDescription>
-                Hiển thị trên trang Liên hệ / Tư vấn và chân trang. Với văn phòng,
-                dán link Embed Google Maps hoặc để trống — bản đồ sẽ theo địa chỉ.
+                Danh sách văn phòng / hotline / email / giờ cho trang Liên hệ và
+                bản đồ. Pháp nhân &amp; cột footer chỉnh ở thẻ phía trên.
               </CardDescription>
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
