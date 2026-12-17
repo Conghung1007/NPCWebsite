@@ -4,10 +4,13 @@ import {
   Facebook,
   Youtube,
   Linkedin,
-  Mail,
-  MapPin,
+  Building2,
+  User,
   Phone,
+  Mail,
   Clock,
+  MapPin,
+  Hash,
 } from "lucide-react";
 import { useSiteSettings } from "@/hooks/useSiteSettings";
 import { usePortal } from "@/contexts/PortalContext";
@@ -69,7 +72,12 @@ function FooterLink({
 }) {
   const className =
     "text-sm leading-snug text-white/65 transition-colors hover:text-white";
-  if (external || href.includes("?") || href.includes("#") || /^https?:/i.test(href)) {
+  if (
+    external ||
+    href.includes("?") ||
+    href.includes("#") ||
+    /^https?:/i.test(href)
+  ) {
     return (
       <a
         href={href}
@@ -85,6 +93,24 @@ function FooterLink({
     <Link href={href} className={className}>
       {children}
     </Link>
+  );
+}
+
+const contactLabel = "text-sm leading-snug text-white/65";
+const contactValue = "text-white";
+
+function ContactItem({
+  icon,
+  children,
+}: {
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex items-start gap-2.5">
+      <span className="mt-0.5 shrink-0 text-[#00A651]">{icon}</span>
+      <div className="min-w-0">{children}</div>
+    </li>
   );
 }
 
@@ -122,7 +148,8 @@ export function Footer() {
     settings?.facebookUrl?.trim() ||
     "";
   const phoneHref =
-    formatTelHref(LEGAL_ENTITY.phone) || `tel:+84${LEGAL_ENTITY.phoneTel.slice(1)}`;
+    formatTelHref(LEGAL_ENTITY.phone) ||
+    `tel:+84${LEGAL_ENTITY.phoneTel.slice(1)}`;
 
   return (
     <footer
@@ -132,13 +159,13 @@ export function Footer() {
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-14 lg:px-8">
         {/* Brand row */}
         <div className="flex flex-col gap-6 border-b border-white/10 pb-8 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0 max-w-xl">
+          <div className="min-w-0 flex-1">
             <TriNhanBrand
               size="md"
               tone="onDark"
               subtitle={portal === "group" ? undefined : meta.label}
             />
-            <p className="mt-3 text-sm leading-relaxed text-white/55">
+            <p className="mt-3 text-sm leading-relaxed text-white/55 md:whitespace-nowrap">
               {meta.tagline}. Website do {LEGAL_ENTITY.companyName} sở hữu và
               vận hành.
             </p>
@@ -156,8 +183,8 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Link columns — equal visual weight */}
-        <div className="grid grid-cols-1 gap-8 py-10 sm:grid-cols-2 lg:grid-cols-3 lg:gap-12">
+        {/* Four columns · same heading row + type */}
+        <div className="grid grid-cols-1 gap-8 py-10 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.15fr] lg:gap-x-6 lg:gap-y-8">
           <div>
             <FooterHeading>
               {portal === "group" ? "Cổng dịch vụ" : "Liên kết"}
@@ -192,7 +219,7 @@ export function Footer() {
             </ul>
           </div>
 
-          <div className="sm:col-span-2 lg:col-span-1">
+          <div>
             <FooterHeading>Pháp lý</FooterHeading>
             <ul className="space-y-2.5">
               {FOOTER_LEGAL_LINKS.map((item) => (
@@ -203,77 +230,70 @@ export function Footer() {
                 </li>
               ))}
             </ul>
-            <div className="mt-6 space-y-2.5 text-sm text-white/65">
-              <p className="flex items-start gap-2.5">
-                <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#00A651]" />
-                <span>
-                  <a href={phoneHref} className="hover:text-white">
+          </div>
+
+          <div className="lg:-ml-8 xl:-ml-14">
+            <FooterHeading>Thông tin liên hệ</FooterHeading>
+            <ul className="space-y-2.5">
+              <ContactItem icon={<Building2 className="h-4 w-4" />}>
+                <p className={contactLabel}>
+                  Tên công ty:{" "}
+                  <span className={contactValue}>
+                    {LEGAL_ENTITY.companyName}
+                  </span>
+                </p>
+              </ContactItem>
+              <ContactItem icon={<User className="h-4 w-4" />}>
+                <p className={contactLabel}>
+                  Người đại diện:{" "}
+                  <span className={contactValue}>
+                    {LEGAL_ENTITY.representative}
+                  </span>
+                </p>
+              </ContactItem>
+              <ContactItem icon={<Phone className="h-4 w-4" />}>
+                <p className={contactLabel}>
+                  Số điện thoại:{" "}
+                  <a
+                    href={phoneHref}
+                    className={`${contactValue} transition-colors hover:text-white`}
+                  >
                     {LEGAL_ENTITY.phone}
                   </a>
-                  <span className="text-white/40"> · </span>
-                  Zalo cùng số
-                </span>
-              </p>
-              <p className="flex items-start gap-2.5">
-                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#00A651]" />
-                <a
-                  href={`mailto:${LEGAL_ENTITY.email}`}
-                  className="break-all hover:text-white"
-                >
-                  {LEGAL_ENTITY.email}
-                </a>
-              </p>
-              <p className="flex items-start gap-2.5">
-                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#00A651]" />
-                <span>{LEGAL_ENTITY.supportHours}</span>
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Legal entity band — required disclosure, calmer hierarchy */}
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-5 sm:px-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-8">
-            <div className="flex min-w-0 flex-1 items-start gap-2.5 text-sm leading-relaxed text-white/60">
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#00A651]" />
-              <div>
-                <p className="font-medium text-white/80">
-                  {LEGAL_ENTITY.companyName}
                 </p>
-                <p className="mt-1">{LEGAL_ENTITY.address}</p>
-              </div>
-            </div>
-            <dl className="grid shrink-0 grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:max-w-md">
-              <div>
-                <dt className="text-[11px] uppercase tracking-wide text-white/40">
-                  Mã số thuế
-                </dt>
-                <dd className="mt-0.5 font-medium text-white/85">
-                  {LEGAL_ENTITY.taxCode}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] uppercase tracking-wide text-white/40">
-                  Người đại diện
-                </dt>
-                <dd className="mt-0.5 font-medium text-white/85">
-                  {LEGAL_ENTITY.representative}
-                </dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="text-[11px] uppercase tracking-wide text-white/40">
-                  Website
-                </dt>
-                <dd className="mt-0.5">
+              </ContactItem>
+              <ContactItem icon={<Mail className="h-4 w-4" />}>
+                <p className={`${contactLabel} break-all`}>
+                  Email:{" "}
                   <a
-                    href={LEGAL_ENTITY.website}
-                    className="font-medium text-white/85 hover:text-white"
+                    href={`mailto:${LEGAL_ENTITY.email}`}
+                    className={`${contactValue} transition-colors hover:text-white`}
                   >
-                    {LEGAL_ENTITY.website.replace(/\/$/, "")}
+                    {LEGAL_ENTITY.email}
                   </a>
-                </dd>
-              </div>
-            </dl>
+                </p>
+              </ContactItem>
+              <ContactItem icon={<Clock className="h-4 w-4" />}>
+                <p className={contactLabel}>
+                  Giờ hỗ trợ:{" "}
+                  <span className={contactValue}>
+                    {LEGAL_ENTITY.supportHours}
+                  </span>
+                </p>
+              </ContactItem>
+              <ContactItem icon={<MapPin className="h-4 w-4" />}>
+                <p className={contactLabel}>
+                  Địa chỉ:{" "}
+                  <span className={contactValue}>{LEGAL_ENTITY.address}</span>
+                </p>
+              </ContactItem>
+              <ContactItem icon={<Hash className="h-4 w-4" />}>
+                <p className={contactLabel}>
+                  Mã số thuế:{" "}
+                  <span className={contactValue}>{LEGAL_ENTITY.taxCode}</span>
+                </p>
+              </ContactItem>
+            </ul>
           </div>
         </div>
       </div>
